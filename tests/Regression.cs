@@ -42,9 +42,20 @@ class Regression {
             var previewSpeech=new System.Windows.Size(224*zoom,162*zoom);
             var anchor=new System.Windows.Point(182*zoom,214*zoom);
             Check(EdgeDock.Bubble(anchor,previewClient,previewMascot,previewSpeech)==new System.Windows.Point(96*zoom,84*zoom),"compact bubble matches approved preview at every zoom");
+            var left=new System.Windows.Point(8*zoom,anchor.Y);
+            dock.Snap(left,EdgeDock.Travel(previewClient,previewMascot));
+            EdgeDock.BubbleTail tail;
+            var pos=dock.PlaceBubble(left,previewClient,previewMascot,previewSpeech,out tail);
+            Check(tail==EdgeDock.BubbleTail.BottomLeft && pos.X==left.X && pos.Y+previewSpeech.Height==left.Y+5*zoom,"left bubble points to the head and clears the ears");
+            left.Y=8*zoom;
+            pos=dock.PlaceBubble(left,previewClient,previewMascot,previewSpeech,out tail);
+            Check(tail==EdgeDock.BubbleTail.TopLeft && pos.Y==left.Y+previewMascot.Height,"bubble below the left portrait points up");
         }
         foreach(var p in new[]{new System.Windows.Point(8,36),new System.Windows.Point(660,36)}){
-            var speech=new System.Windows.Rect(EdgeDock.Bubble(p,shortClient,mascot,speechSize),speechSize);
+            dock.Snap(p,EdgeDock.Travel(shortClient,mascot));
+            EdgeDock.BubbleTail tail;
+            var speech=new System.Windows.Rect(dock.PlaceBubble(p,shortClient,mascot,speechSize,out tail),speechSize);
+            Check(tail==(dock.IsLeft?EdgeDock.BubbleTail.Left:EdgeDock.BubbleTail.Original),"side bubble faces the left portrait");
             var overlap=System.Windows.Rect.Intersect(speech,new System.Windows.Rect(p,mascot));
             Check(new System.Windows.Rect(shortClient).Contains(speech) && (overlap.IsEmpty || overlap.Width==0),"use free space beside the portrait in a short window");
         }

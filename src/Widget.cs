@@ -83,6 +83,9 @@ internal sealed class Widget : Decorator, IDisposable {
     readonly TextBlock message=new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=14,Width=BalanceCard.ContentWidth,
         FontFamily=BalanceCard.BubbleFont,Foreground=BalanceCard.Indigo,TextAlignment=TextAlignment.Center};
     readonly Viewbox bubbleContent;
+    readonly Image bubbleOutline;
+    readonly Grid textArea=new Grid{Height=118,VerticalAlignment=VerticalAlignment.Top};
+    EdgeDock.BubbleTail bubbleTail;
     HwndSource surface;
     IntPtr host;
     int hostPid;
@@ -115,10 +118,10 @@ internal sealed class Widget : Decorator, IDisposable {
         sheet.UriSource=new Uri(Path.Combine(assets,"character-sheet.png"));sheet.EndInit();sheet.Freeze();
         RenderOptions.SetBitmapScalingMode(layout,BitmapScalingMode.HighQuality);
         var bubbleArt=new Grid{Width=224,Height=162};
-        bubbleArt.Children.Add(ArtPart(sheet,assets,"bubble"));
+        bubbleOutline=ArtPart(sheet,assets,"bubble");
+        bubbleArt.Children.Add(bubbleOutline);
         bubbleContent=new Viewbox{Width=BalanceCard.ContentWidth,MaxHeight=83,VerticalAlignment=VerticalAlignment.Center,
             Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,Child=message};
-        var textArea=new Grid{Height=118,VerticalAlignment=VerticalAlignment.Top};
         textArea.Children.Add(bubbleContent);bubbleArt.Children.Add(textArea);
         bubble.Children.Add(new Viewbox{Child=bubbleArt,Stretch=Stretch.Uniform});
         var portrait=ArtPart(sheet,assets,"character");
@@ -511,8 +514,24 @@ internal sealed class Widget : Decorator, IDisposable {
         Follow();
     }
     internal void SnapToEdge(Point position,Rect travel) {
+        bool wasLeft=dock.IsLeft;
         dock.Snap(position,travel);
+        if(wasLeft!=dock.IsLeft)placedZoom=0;
         portraitFacing.ScaleX=dock.IsLeft?-1:1;
+    }
+    void FaceBubble(EdgeDock.BubbleTail tail){
+        if(tail==bubbleTail)return;
+        bubbleTail=tail;
+        bool beside=tail==EdgeDock.BubbleTail.Left;
+        bool below=tail==EdgeDock.BubbleTail.TopLeft;
+        // Transform only the outline in its 224 x 162 design space.
+        var matrix=Matrix.Identity;
+        if(beside)matrix=new Matrix(0,162.0/224,-224.0/162,0,224,0);
+        else if(tail!=EdgeDock.BubbleTail.Original)matrix=new Matrix(-1,0,0,below?-1:1,224,below?162:0);
+        bubbleOutline.RenderTransform=new MatrixTransform(matrix);
+        textArea.VerticalAlignment=beside?VerticalAlignment.Center:(below?VerticalAlignment.Bottom:VerticalAlignment.Top);
+        textArea.Margin=beside?new Thickness(60,0,0,0):new Thickness(0);
+        bubbleContent.Width=beside?138:BalanceCard.ContentWidth;
     }
     [DllImport("dwmapi.dll")]
     static extern int DwmGetWindowAttribute(IntPtr window,int attribute,out int value,int size);
@@ -627,7 +646,9 @@ internal sealed class Widget : Decorator, IDisposable {
         // resizing a layered HWND on click can expose a frame without the portrait.
         var size=new Size(Math.Min(224*zoom,client.Width),Math.Min(162*zoom,client.Height));
         bubble.Width=size.Width;bubble.Height=size.Height;
-        var speech=EdgeDock.Bubble(mascotAt,client,mascot,size);
+        EdgeDock.BubbleTail tail;
+        var speech=dock.PlaceBubble(mascotAt,client,mascot,size,out tail);
+        FaceBubble(tail);
         // Keep the portrait clickable where the thought-bubble tail overlaps it.
         Panel.SetZIndex(button,speech.Y<mascotAt.Y && speech.Y+size.Height<=mascotAt.Y+mascot.Height/4+0.001?2:0);
         bounds.Union(new Rect(speech,size));

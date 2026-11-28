@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 
 internal sealed class EdgeDock {
+    internal enum BubbleTail { Original, BottomLeft, TopLeft, Left }
     enum Edge { Left, Right, Top, Bottom }
     Edge edge=Edge.Right;
     internal bool IsLeft { get { return edge==Edge.Left; } }
@@ -42,5 +43,22 @@ internal sealed class EdgeDock {
         double tailOverlap=Math.Min(mascot.Height/4,bubble.Height*32/162);
         double y=above>=bubble.Height || above>=below?p.Y-bubble.Height+tailOverlap:p.Y+mascot.Height;
         return Clamp(new Point(p.X+(mascot.Width-bubble.Width)/2,y),limits);
+    }
+    internal Point PlaceBubble(Point p,Size client,Size mascot,Size bubble,out BubbleTail tail) {
+        tail=BubbleTail.Original;
+        if(!IsLeft)return Bubble(p,client,mascot,bubble);
+
+        var limits=new Rect(0,0,Math.Max(0,client.Width-bubble.Width),Math.Max(0,client.Height-bubble.Height));
+        double above=p.Y,below=client.Height-p.Y-mascot.Height;
+        // Only the tip may enter the portrait's transparent margin.
+        double reach=bubble.Height*(1-5.0/162);
+        if(above<reach && below<bubble.Height && client.Width-p.X-mascot.Width>=bubble.Width){
+            tail=BubbleTail.Left;
+            return Clamp(new Point(p.X+mascot.Width,p.Y+(mascot.Height-bubble.Height)/2),limits);
+        }
+        bool putAbove=above>=reach || above>=below;
+        tail=putAbove?BubbleTail.BottomLeft:BubbleTail.TopLeft;
+        double y=putAbove?p.Y-reach:p.Y+mascot.Height;
+        return Clamp(new Point(p.X,y),limits);
     }
 }
