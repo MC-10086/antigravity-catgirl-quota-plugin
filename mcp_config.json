@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "mascot": {
+      "command": "cmd.exe",
+      "cwd": "${PLUGIN_ROOT}",
+      "args": [
+        "/d",
+        "/c",
+        ".\\scripts\\QuotaBuddy.exe",
+        "--mcp"
+      ]
+    }
+  }
+}

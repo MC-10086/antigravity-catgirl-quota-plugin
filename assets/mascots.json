@@ -1,0 +1,11 @@
+{
+  "default": { "tapSound": "sounds/tap.wav", "pressSound": "sounds/press.wav", "clickSound": "sounds/release.wav" },
+  "models": {
+    "Hydrogen": { "image": "hydrogen.png" },
+    "Gemini 4 Hydrogen": { "image": "hydrogen.png" },
+    "Carbon": { "image": "carbon.png" },
+    "Gemini 4 Carbon": { "image": "carbon.png" },
+    "Argon": { "image": "argon.png" },
+    "Gemini 4 Argon": { "image": "argon.png" }
+  }
+}

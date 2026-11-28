@@ -1,0 +1,6 @@
+{
+  "quota-buddy-turns": {
+    "PreInvocation": [{ "type": "command", "command": ".\\scripts\\QuotaBuddy.exe --turn-start", "timeout": 12 }],
+    "Stop": [{ "type": "command", "command": ".\\scripts\\QuotaBuddy.exe --turn-end", "timeout": 12 }]
+  }
+}
