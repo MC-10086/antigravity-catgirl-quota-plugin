@@ -49,7 +49,7 @@ internal static class Program {
                             var options=req.ContainsKey("params") ? req["params"] as Dictionary<string,object>:null;
                             var v=options!=null && options.ContainsKey("protocolVersion")?Convert.ToString(options["protocolVersion"]):"";
                             if(v!="2024-11-05" && v!="2025-03-26" && v!="2025-06-18" && v!="2025-11-25") v="2025-11-25";
-                            result=new {protocolVersion=v,capabilities=new {tools=new {}},serverInfo=new {name="quota-buddy",version="0.3.35"}};
+                            result=new {protocolVersion=v,capabilities=new {tools=new {}},serverInfo=new {name="antigravity-catgirl-quota-plugin",version="0.3.36"}};
                             break;
                         case "ping": result=new {};break;
                         case "tools/list": result=new {tools=new object[0]}; break;

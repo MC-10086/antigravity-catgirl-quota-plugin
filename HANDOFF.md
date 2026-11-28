@@ -1,0 +1,39 @@
+# 反重力猫猫插件维护交接报告
+
+**Antigravity Catgirl Quota Plugin** 面向 Windows x64 版 Antigravity 桌面应用。本报告对应 `v0.3.36`。仓库根目录就是插件根目录，Git 中随源码提交可执行文件，Agent 可以直接通过仓库 HTTPS 地址安装。
+
+## 接手时先核对版本和标识
+
+| 项目 | 约定 |
+| --- | --- |
+| 对外标识 | 仓库目录、`plugin.json` 的 `name`、MCP 的 `serverInfo.name` 和 ZIP 前缀均为 `antigravity-catgirl-quota-plugin`。 |
+| 旧版迁移 | `v0.3.35` 及更早版本的标识为 `quota-buddy`。先用 `agy plugin list --json` 检查；若旧版已启用，执行 `agy plugin disable quota-buddy`，再安装新版。从托盘退出并重开宿主，确保旧进程退出。 |
+| 用户设置 | `%LOCALAPPDATA%\QuotaBuddy` 仍是数据目录。`appearance.txt` 存固定形象，`quotes.txt` 及迁移标记存语录，`sounds\` 存自定义音效，`turns-<Windows 会话号>\` 存临时轮次状态。升级时保留这些文件。 |
+| 构建产物 | `scripts/QuotaBuddy.exe` 供 MCP 和两个钩子共用。改动源码后，提交发布脚本重新构建的程序。 |
+
+## 从界面现象找到代码
+
+| 现象 | 先看这里 |
+| --- | --- |
+| 猫猫消失、遮住托盘菜单或拖动错位 | `Widget.cs` 负责查找宿主、挂载 Windows 子窗口、显示与隐藏；`EdgeDock.cs` 负责吸附和翻转。检查宿主是否仍有前台或可见主窗口。 |
+| 切换模型后没有换装，或挤眼图不匹配 | `ModelSelectorEvents.cs` 监听模型选择器，`ApprovalPrompt.cs` 读取辅助功能控件，`MascotMedia.cs` 根据 `assets/mascots.json` 选择人物和按下图。先检查是否固定了某个角色。 |
+| 余额显示异常，或一轮结束后仍显示旧值 | `Quota.cs` 验证本机服务并查询额度，`BalanceCard.cs` 绘制百分比与倒计时。`TurnUsage.cs` 处理 `PreInvocation` 和 `Stop`，在结算后通知 `Widget.cs` 刷新缓存。并行、跨重置或起始快照缺失时不能单独归因。 |
+| 语录重复、自动收起后触发语录 | `Widget.cs` 只在手动关闭额度气泡后开启 1 秒窗口；`QuoteBook.cs` 按文本内容避重。只有一种语录时隔一次抽取再说。 |
+| 自定义音效失效、连点后持续补播 | `PointerSounds.cs` 区分手势，`CustomSounds.cs` 转码与保存，`GestureAudio.cs` 取消旧手势，`GestureOutput.cs` 管理 Windows 播放缓冲区。自定义模式的空槽表示静音。 |
+
+## 最近审计与回归覆盖
+
+- 两个动作选择同一文件时共享一份本地 WAV。清空任一槽位后，另一侧引用的文件必须保留；两段导入中有一段失败时，原配置仍应可用。对应用例在 `tests/SoundAudit.cs`。
+- 清理轮次状态时只处理符合命名规则的过期文件。已过期但暂时被占用的记录不参与并行判断。相关用例在 `tests/TurnAudit.cs`。
+- `tests/QuoteAudit.cs` 覆盖语录编辑、判定窗口和自动收起；`tests/MediaAudit.cs` 和 `tests/Regression.cs` 覆盖表情、音效顺序、气泡、子窗口以及 MCP 握手。
+- 宿主升级后的高风险兼容点是本地额度接口、模型和审批控件的辅助功能名称、钩子负载和会话路径。测试使用模拟数据，实际账户扣减与真人听感需在桌面应用复核。
+
+## 构建、试装与发布
+
+1. 在 Windows x64 的 64 位 PowerShell 中，从根目录运行 `.\package.ps1`。它会编译、执行完整回归测试，再生成 `dist\` 下的 ZIP 与 SHA-256 校验文件。
+2. 分别运行 `agy plugin validate --strict .` 和 `agy plugin validate --strict <ZIP路径>`。当前配置应识别到一个 MCP 服务和一组轮次钩子。
+3. 在测试配置中，从全新克隆和解压后的目录分别运行 `agy plugin install <目录>`。用 `agy plugin list --json` 核对新标识、版本和启用状态。MCP 的 `initialize` 应返回同一标识和版本。
+4. 桌面验收覆盖五小时与每周倒计时、单轮结算、审批提示、四种形象、鼠标拖动、按下与松开音效、快速连点和单侧静音。已有个人设置的用户还要检查重启后的语录与形象。
+5. 发下一版时同步清单、`src/Program.cs`、README 中的文件名与 `RELEASE.md`，提交已测试的二进制后打版本标签。发布人将分支和标签推到自己的 GitHub 仓库，以 `RELEASE.md` 为正文，上传 ZIP 和 `.sha256`；公开后再用真实仓库 URL 试装一次。
+
+回退到旧标识版本时，先禁用新版，再启用旧版或安装其完整 Release，最后重启宿主。仓库素材随版本分发；如果曾手动替换安装目录里的素材，回退前先另存自己的修改。

@@ -1,14 +1,18 @@
 # 反重力猫猫插件
 
+**Antigravity Catgirl Quota Plugin** · Windows x64
+
 一只住在 Google Antigravity 桌面窗口边缘的猫猫。点它就能在气泡中查看 Gemini 套餐的五小时和每周剩余额度，以及距离重置还有多久。它也会在需要你批准操作时提醒你。
 
 ![Gemini 猫猫显示套餐额度、Carbon 猫猫说出语录；图中使用演示数据](docs/preview.png)
 
 ## 让 Agent 安装
 
+**从旧版升级**：如果 `agy plugin list --json` 显示旧标识 `quota-buddy` 已启用，请先运行 `agy plugin disable quota-buddy`，再安装新版，避免两份轮次钩子同时运行。新标识为 `antigravity-catgirl-quota-plugin`；原有语录、声音和固定形象仍从同一用户目录读取。
+
 把本仓库的 GitHub 网页地址和下面这句话发给你的 Agent：
 
-> 请在这台 Windows 电脑上安装这个 GitHub 仓库里的「反重力猫猫插件」。用我给的仓库 HTTPS 地址执行 `agy plugin install <仓库地址>`，再用 `agy plugin list --json` 确认 `quota-buddy` 已安装并启用。
+> 请在这台 Windows 电脑上安装这个 GitHub 仓库里的「反重力猫猫插件」。用我给的仓库 HTTPS 地址执行 `agy plugin install <仓库地址>`，再用 `agy plugin list --json` 确认 `antigravity-catgirl-quota-plugin` 已安装并启用。
 
 需要 **Windows x64、Antigravity 桌面应用**，以及可运行的 `agy` 命令。仓库内含预编译的 Windows 程序，直接安装后即可使用。第一次安装 CLI 可参考 [Google 官方入门指南](https://antigravity.google/docs/getting-started?tab=cli)。
 
@@ -25,12 +29,12 @@ agy plugin list --json
 也可以下载 Release 中的 Windows x64 ZIP 和同名 `.sha256` 文件。用下面的命令计算 ZIP 的 SHA-256，与校验文件中的值比对，再解压到一个新文件夹并安装：
 
 ```powershell
-Get-FileHash .\quota-buddy-0.3.35-windows-x64.zip -Algorithm SHA256
-Expand-Archive .\quota-buddy-0.3.35-windows-x64.zip -DestinationPath .\quota-buddy
-agy plugin install .\quota-buddy
+Get-FileHash .\antigravity-catgirl-quota-plugin-0.3.36-windows-x64.zip -Algorithm SHA256
+Expand-Archive .\antigravity-catgirl-quota-plugin-0.3.36-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
+agy plugin install .\antigravity-catgirl-quota-plugin
 ```
 
-在 Antigravity 的 **Customizations → Installed** 中查看「反重力猫猫插件」。如已禁用，运行 `agy plugin enable quota-buddy`。从系统托盘退出并重开 Antigravity，打开主窗口后猫猫会出现在右下角。卸载命令为 `agy plugin uninstall quota-buddy`。[官方插件安装说明](https://antigravity.google/docs/marketplace)
+在 Antigravity 的 **Customizations → Installed** 中查看「反重力猫猫插件」。如已禁用，运行 `agy plugin enable antigravity-catgirl-quota-plugin`。从系统托盘退出并重开 Antigravity，打开主窗口后猫猫会出现在右下角。卸载命令为 `agy plugin uninstall antigravity-catgirl-quota-plugin`。[官方插件安装说明](https://antigravity.google/docs/marketplace)
 
 ## 怎么和猫猫互动
 
@@ -52,6 +56,8 @@ agy plugin install .\quota-buddy
 形象选择、个人语录、导入的声音和临时轮次状态保存在 `%LOCALAPPDATA%\QuotaBuddy`。轮次记录使用会话标识和额度快照。账户授权字段仅用于本机的配额请求。
 
 ## 开发与发布
+
+维护入口见 [交接报告](HANDOFF.md)，包括代码入口、发版检查、旧版迁移和故障定位。
 
 仓库根目录即插件根目录。`plugin.json` 是清单，`mcp_config.json` 启动挂件，`hooks.json` 注册轮次钩子。两者都调用随仓库分发的 `scripts/QuotaBuddy.exe`。`src/` 为 C# / WPF 源码，`assets/` 为挂件所需素材，`tests/` 为回归测试。
 

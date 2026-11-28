@@ -9,7 +9,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 try {
     $zip = [IO.Compression.ZipFile]::Open($temp,'Create')
     try {
-        $files = @('plugin.json','hooks.json','mcp_config.json','README.md','scripts/QuotaBuddy.exe','docs/preview.png')
+        $files = @('plugin.json','hooks.json','mcp_config.json','README.md','HANDOFF.md','scripts/QuotaBuddy.exe','docs/preview.png')
         $assetRoot = Join-Path $PSScriptRoot 'assets'
         $files += Get-ChildItem -File -Recurse -LiteralPath $assetRoot | ForEach-Object {
             'assets/'+$_.FullName.Substring($assetRoot.Length+1).Replace('\','/')
