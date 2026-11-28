@@ -6,8 +6,31 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 internal static class MediaAudit {
+    static void CheckPortraitColors(ImageSource portrait,string model,bool pressed){
+        string file=model.ToLowerInvariant()+(pressed?".pressed.png":".png");
+        var uri=new Uri(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","assets",file));
+        var original=new FormatConvertedBitmap(new BitmapImage(uri),PixelFormats.Bgra32,null,0);
+        var visual=new DrawingVisual();
+        using(var dc=visual.RenderOpen()){
+            dc.DrawImage(portrait,new Rect(original.PixelWidth-portrait.Width,original.PixelHeight-portrait.Height,portrait.Width,portrait.Height));
+        }
+        var frame=new RenderTargetBitmap(original.PixelWidth,original.PixelHeight,96,96,PixelFormats.Pbgra32);
+        frame.Render(visual);
+        // Source-sheet coordinates on both shoulders, the chest and the lower hem.
+        foreach(int[] p in new[]{new[]{701,1191},new[]{989,1190},new[]{842,1210},new[]{854,1247},new[]{1030,1247}}){
+            var rect=new Int32Rect(p[0],p[1],1,1);
+            var source=new byte[4];var actual=new byte[4];
+            original.CopyPixels(rect,source,4,0);frame.CopyPixels(rect,actual,4,0);
+            if(actual[3]!=255 || !source.SequenceEqual(actual))
+                throw new Exception(file+" lost original color at "+p[0]+","+p[1]);
+        }
+        var outside=new byte[4];
+        frame.CopyPixels(new Int32Rect(380,655,1,1),outside,4,0);
+        if(outside[3]!=0)throw new Exception(file+" contains the detached speech-bubble dot");
+    }
     static void CheckAppearanceMenu(string folder){
         var flags=BindingFlags.Instance|BindingFlags.NonPublic;
         string preference=Path.Combine(folder,"appearance.txt");
@@ -24,7 +47,10 @@ internal static class MediaAudit {
                 widget.SetSelectedModel(i==1?null:"Gemini 4 "+names[i]+" High");
                 widths[i]=portrait.Source.Width;
                 var idle=portrait.Source;
+                bool checkColors=names[i]=="Hydrogen" || names[i]=="Carbon";
+                if(checkColors)CheckPortraitColors(idle,names[i],false);
                 media.SetPressed(true);
+                if(checkColors)CheckPortraitColors(portrait.Source,names[i],true);
                 if(portrait.Source==idle || portrait.Source.Width!=idle.Width || portrait.Source.Height!=idle.Height)
                     throw new Exception(names[i]+" needs a matching pressed portrait with the same bounds");
                 media.SetPressed(false);
