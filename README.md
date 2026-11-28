@@ -29,8 +29,8 @@ agy plugin list --json
 也可以下载 Release 中的 Windows x64 ZIP 和同名 `.sha256` 文件。用下面的命令计算 ZIP 的 SHA-256，与校验文件中的值比对，再解压到一个新文件夹并安装：
 
 ```powershell
-Get-FileHash .\antigravity-catgirl-quota-plugin-0.3.36-windows-x64.zip -Algorithm SHA256
-Expand-Archive .\antigravity-catgirl-quota-plugin-0.3.36-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
+Get-FileHash .\antigravity-catgirl-quota-plugin-0.3.37-windows-x64.zip -Algorithm SHA256
+Expand-Archive .\antigravity-catgirl-quota-plugin-0.3.37-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
 agy plugin install .\antigravity-catgirl-quota-plugin
 ```
 
@@ -41,7 +41,7 @@ agy plugin install .\antigravity-catgirl-quota-plugin
 | 操作 | 效果 |
 | --- | --- |
 | 左键点猫猫 | 显示额度和重置倒计时。再点收起，空闲 5 秒也会自动收起。 |
-| 手动收起额度后，1 秒内再点 | 随机说一句语录。再次点击回到额度。语录按内容避重，右键可以添加或删除。 |
+| 手动收起额度后，1 秒内再点 | 随机说一句语录。点击猫猫可收起语录，空闲 5 秒也会自动收起。语录收起后，下次点击猫猫显示额度。语录按内容避重，右键可以添加或删除。 |
 | 拖动猫猫并松手 | 吸附到最近的窗口边缘，停在左侧时自动翻转。 |
 | 右键 → 角色形象 | 跟随当前模型，或固定为 Gemini、Hydrogen、Carbon、Argon。 |
 | 右键 → 自定义音效 | 分别为按下和松开选取 WAV、MP3 或 M4A。留空的一侧静音，也可以恢复默认的小黄鸭点按声。 |

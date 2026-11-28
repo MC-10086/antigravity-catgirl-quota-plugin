@@ -10,6 +10,13 @@ internal static class QuoteAudit {
     const BindingFlags Private=BindingFlags.NonPublic|BindingFlags.Instance;
     static void Check(bool ok,string what){if(!ok)throw new Exception(what);}
     static void Click(Button button){button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
+    static void ExpireBubble(Widget widget){
+        typeof(Widget).GetMethod("ArmBubbleIdle",Private).Invoke(widget,new object[]{TimeSpan.FromMilliseconds(1)});
+        var frame=new DispatcherFrame();
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(80)};
+        timer.Tick+=(s,e)=>{timer.Stop();frame.Continue=false;};
+        timer.Start();Dispatcher.PushFrame(frame);
+    }
     internal static void Run(){
         string folder=Path.Combine(Path.GetTempPath(),"quota-buddy-quotes-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
@@ -75,21 +82,22 @@ internal static class QuoteAudit {
                 Click(cat);Check((bool)field("quoteBubble") && ((TextBlock)field("message")).Text=="新的一句！","Quick reopen uses the edited list");
                 var message=(TextBlock)field("message");
                 Check(message.FontFamily.Source=="SimSun" && message.FontSize==23 && message.FontWeight==FontWeights.Bold && message.Foreground.ToString()=="#FF283870","Quote uses large bold indigo Song type");
-                Click(cat);Check((bool)field("balanceBubble"),"Click after a visible quote must show quota");
+                book.Save(new[]{"新的一句！","另一句！"});
+                Click(cat);
+                Check(!(bool)field("expanded") && ((UIElement)field("bubble")).Visibility==Visibility.Collapsed,"Clicking a visible quote must only close it");
+                Click(cat);Check((bool)field("balanceBubble"),"First click after closing a quote must show quota");
                 Check(message.FontSize==14 && message.FontWeight==FontWeights.Normal,"Quote typography must not carry into balance notices");
                 Click(cat);
                 // Move the open window into the past to exercise expiry without sleeping.
                 t.GetField("quoteDeadline",Private).SetValue(widget,TimeSpan.FromTicks(1));
                 Click(cat);Check((bool)field("balanceBubble"),"Late click must show quota");
-                t.GetMethod("ArmBubbleIdle",Private).Invoke(widget,new object[]{TimeSpan.FromMilliseconds(1)});
-                var frame=new DispatcherFrame();
-                var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(80)};
-                timer.Tick+=(s,e)=>{timer.Stop();frame.Continue=false;};
-                timer.Start();Dispatcher.PushFrame(frame);
+                ExpireBubble(widget);
                 Check(!(bool)field("expanded"),"Quota did not auto-dismiss");
                 Click(cat);Check((bool)field("balanceBubble"),"Automatic dismissal must not arm a quote");
                 Click(cat);Click(cat);
-                t.GetMethod("Collapse",Private).Invoke(widget,null);
+                Check((bool)field("quoteBubble"),"Quick reopen must show a second quote");
+                ExpireBubble(widget);
+                Check(!(bool)field("expanded"),"Quote did not auto-dismiss");
                 Click(cat);Check((bool)field("balanceBubble"),"Quota follows an expired quote");
                 book.Save(new string[0]);
                 Click(cat);Click(cat);

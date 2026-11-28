@@ -261,10 +261,9 @@ internal sealed class Widget : Decorator, IDisposable {
     }
     void ClickMascot(){
         if(expanded){
-            bool wasBalance=balanceBubble,wasQuote=quoteBubble;
+            bool wasBalance=balanceBubble;
             Collapse();
             if(wasBalance)quoteDeadline=lifetime.Elapsed+TimeSpan.FromSeconds(1);
-            else if(wasQuote)Query();
             return;
         }
         if(lifetime.Elapsed<quoteDeadline){
