@@ -24,7 +24,6 @@ internal sealed class BalanceCard : StackPanel {
     static readonly Brush LowRing=BrushOf("#E5484D");
     static readonly Brush LowText=BrushOf("#D9383E");
     static readonly Brush LowPillBg=BrushOf("#FFE8E8");
-    static readonly Brush LowHintInk=BrushOf("#C4565B");
     static readonly Brush ApprovePillBg=BrushOf("#F2EBFF");
     static readonly Brush ApproveAccent=BrushOf("#8C5BFF");
     static readonly Brush ApproveText=BrushOf("#6938DB");
@@ -71,12 +70,14 @@ internal sealed class BalanceCard : StackPanel {
     static Brush ValueBrush(decimal? fraction){return !fraction.HasValue?TitleInk:(fraction.Value<0.15m?LowText:(fraction.Value<0.40m?MidText:HighText));}
 
     void AddReset(Panel parent,DateTimeOffset reset,TextAlignment alignment,string prefix="",bool low=false){
-        double leftInset=alignment==TextAlignment.Left?8:2;
+        double leftInset=alignment==TextAlignment.Left?6:2;
         var caption=new TextBlock{
-            FontSize=10,
+            FontSize=11.5,
+            LineHeight=13.5,
+            LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
             FontWeight=low?FontWeights.SemiBold:FontWeights.Normal,
-            Foreground=low?LowHintInk:MutedInk,
-            Margin=new Thickness(leftInset,0,3,2),
+            Foreground=Brushes.Black,
+            Margin=new Thickness(leftInset,0,2,1),
             TextAlignment=alignment,
             TextWrapping=TextWrapping.Wrap,
             ToolTip=reset.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
@@ -97,19 +98,19 @@ internal sealed class BalanceCard : StackPanel {
     internal static BalanceCard BuildApproval(){
         var card=new BalanceCard();
         var badgeRow=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
-        badgeRow.Children.Add(new Ellipse{Width=5.5,Height=5.5,Fill=ApproveAccent,Margin=new Thickness(0,0,5,0),VerticalAlignment=VerticalAlignment.Center});
-        badgeRow.Children.Add(new TextBlock{Text="等待确认",FontSize=9.5,FontWeight=FontWeights.Bold,Foreground=ApproveText,VerticalAlignment=VerticalAlignment.Center});
+        badgeRow.Children.Add(new Ellipse{Width=6,Height=6,Fill=ApproveAccent,Margin=new Thickness(0,0,5,0),VerticalAlignment=VerticalAlignment.Center});
+        badgeRow.Children.Add(new TextBlock{Text="等待确认",FontSize=10.5,FontWeight=FontWeights.Bold,Foreground=ApproveText,VerticalAlignment=VerticalAlignment.Center});
         card.Children.Add(new Border{
             Background=ApprovePillBg,BorderBrush=ApproveAccent,BorderThickness=new Thickness(1),
             CornerRadius=new CornerRadius(8),Padding=new Thickness(8,1.5,9,1.5),
-            HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,1,0,5),Child=badgeRow
+            HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,0,4),Child=badgeRow
         });
         card.Children.Add(new TextBlock{
-            Text="请求老大批准中...",FontSize=14,FontWeight=FontWeights.Bold,Foreground=TitleInk,
+            Text="请求老大批准中...",FontSize=15.5,FontWeight=FontWeights.Bold,Foreground=TitleInk,
             TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,3)
         });
         card.Children.Add(new TextBlock{
-            Text="请在主窗口点击 Allow / Deny",FontSize=9.5,Foreground=MutedInk,
+            Text="请在主窗口点击 Allow / Deny",FontSize=10.5,Foreground=MutedInk,
             TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap
         });
         return card;
@@ -118,19 +119,19 @@ internal sealed class BalanceCard : StackPanel {
     static Border BuildUsagePill(string label,string delta){
         var row=new DockPanel();
         var right=new TextBlock{
-            Text=delta,FontFamily=NumberFont,FontSize=12.5,FontWeight=FontWeights.Bold,
+            Text=delta,FontFamily=NumberFont,FontSize=13.5,FontWeight=FontWeights.Bold,
             Foreground=UsageDeltaInk,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,0,0,0)
         };
         DockPanel.SetDock(right,Dock.Right);
         row.Children.Add(right);
         row.Children.Add(new TextBlock{
-            Text=label,FontSize=11,FontWeight=FontWeights.SemiBold,Foreground=BodyInk,
+            Text=label,FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=BodyInk,
             VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis
         });
         return new Border{
             Background=UsagePillBg,BorderBrush=UsagePillBorder,BorderThickness=new Thickness(1),
-            CornerRadius=new CornerRadius(6),Padding=new Thickness(7,2.5,7,2.5),
-            Margin=new Thickness(4,1.5,4,1),Child=row
+            CornerRadius=new CornerRadius(6),Padding=new Thickness(7,2,7,2),
+            Margin=new Thickness(2,1,2,1),Child=row
         };
     }
 
@@ -187,21 +188,21 @@ internal sealed class BalanceCard : StackPanel {
     }
 
     static FrameworkElement Ring(decimal fraction){
-        var ring=new Grid{Width=18,Height=18,Margin=new Thickness(6,0,0,0)};
-        ring.Children.Add(new Ellipse{Stroke=TrackInk,StrokeThickness=2.6});
+        var ring=new Grid{Width=17,Height=17,Margin=new Thickness(5,0,0,0),VerticalAlignment=VerticalAlignment.Center};
+        ring.Children.Add(new Ellipse{Stroke=TrackInk,StrokeThickness=2.5});
         var color=RingBrush(fraction);
         if(fraction>=1m){
-            ring.Children.Add(new Ellipse{Stroke=color,StrokeThickness=2.6});
+            ring.Children.Add(new Ellipse{Stroke=color,StrokeThickness=2.5});
         }else if(fraction>0m){
-            double angle=(double)fraction*2*Math.PI,r=7.5;
+            double angle=(double)fraction*2*Math.PI,r=7.0;
             var arc=new StreamGeometry();
             using(var c=arc.Open()){
-                c.BeginFigure(new Point(9,9-r),false,false);
-                c.ArcTo(new Point(9+r*Math.Sin(angle),9-r*Math.Cos(angle)),new Size(r,r),0,fraction>.5m,SweepDirection.Clockwise,true,false);
+                c.BeginFigure(new Point(8.5,8.5-r),false,false);
+                c.ArcTo(new Point(8.5+r*Math.Sin(angle),8.5-r*Math.Cos(angle)),new Size(r,r),0,fraction>.5m,SweepDirection.Clockwise,true,false);
             }
             arc.Freeze();
             ring.Children.Add(new Path{
-                Data=arc,Stroke=color,StrokeThickness=2.6,
+                Data=arc,Stroke=color,StrokeThickness=2.5,
                 StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round
             });
         }
@@ -213,22 +214,24 @@ internal sealed class BalanceCard : StackPanel {
         foreach(var group in groups){
             list.Children.Add(new TextBlock{
                 Text=string.IsNullOrWhiteSpace(group.Name)?"套餐额度":group.Name,
-                FontFamily=NumberFont,FontWeight=FontWeights.Bold,FontSize=15,
+                FontFamily=NumberFont,FontWeight=FontWeights.Bold,FontSize=15.5,
+                LineHeight=17.5,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
                 Foreground=TitleInk,TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center,
-                Margin=new Thickness(0,1,0,3)
+                Margin=new Thickness(0,0,0,1)
             });
             var rows=new StackPanel();
             foreach(var item in group.Entries.Select(e=>new {Entry=e, Cycle=Quota.PeriodOf(e.Window,e.Label,e.Id)}).OrderBy(x=>x.Cycle)){
                 var entry=item.Entry;
                 bool low=IsLow(entry.Fraction);
-                var row=new DockPanel{Margin=new Thickness(4,1,4,0)};
+                var row=new DockPanel{Margin=new Thickness(2,0,2,0)};
                 if(entry.Fraction.HasValue){
                     var ring=Ring(entry.Fraction.Value);
                     DockPanel.SetDock(ring,Dock.Right);
                     row.Children.Add(ring);
                 }
                 var valueText=new TextBlock{
-                    Text=entry.Value,FontFamily=NumberFont,FontSize=low?13:14,FontWeight=FontWeights.Bold,
+                    Text=entry.Value,FontFamily=NumberFont,FontSize=low?14:15,FontWeight=FontWeights.Bold,
+                    LineHeight=17,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
                     Foreground=ValueBrush(entry.Fraction),VerticalAlignment=VerticalAlignment.Center
                 };
                 UIElement valueElement;
@@ -246,7 +249,8 @@ internal sealed class BalanceCard : StackPanel {
                 row.Children.Add(valueElement);
                 string label=item.Cycle==Quota.Period.FiveHours?"五小时剩余":item.Cycle==Quota.Period.Weekly?"每周剩余":entry.Label;
                 row.Children.Add(new TextBlock{
-                    Text=label,FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=BodyInk,
+                    Text=label,FontSize=13.5,FontWeight=FontWeights.SemiBold,Foreground=BodyInk,
+                    LineHeight=17,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
                     TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center
                 });
                 rows.Children.Add(row);

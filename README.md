@@ -29,8 +29,8 @@ agy plugin list --json
 也可以下载 Release 中的 Windows x64 ZIP 和同名 `.sha256` 文件。用下面的命令计算 ZIP 的 SHA-256，与校验文件中的值比对，再解压到一个新文件夹并安装：
 
 ```powershell
-Get-FileHash .\antigravity-catgirl-quota-plugin-0.4.0-windows-x64.zip -Algorithm SHA256
-Expand-Archive .\antigravity-catgirl-quota-plugin-0.4.0-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
+Get-FileHash .\antigravity-catgirl-quota-plugin-0.4.1-windows-x64.zip -Algorithm SHA256
+Expand-Archive .\antigravity-catgirl-quota-plugin-0.4.1-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
 agy plugin install .\antigravity-catgirl-quota-plugin
 ```
 
@@ -40,20 +40,20 @@ agy plugin install .\antigravity-catgirl-quota-plugin
 
 | 操作 | 效果 |
 | --- | --- |
-| 左键点猫猫 | 显示额度和重置倒计时。再点收起，空闲 5 秒也会自动收起。 |
+| 左键点猫猫 | 弹出矢量思考气泡显示额度和重置倒计时（圆角进度环按余量自动分色：充足绿、`15%～40%` 琥珀黄、`<15%` 珊瑚红胶囊预警）。再点收起，空闲 5 秒自动收起。 |
 | 手动收起额度后，1 秒内再点 | 随机说一句语录。点击猫猫可收起语录，空闲 5 秒也会自动收起。语录收起后，下次点击猫猫显示额度。语录按内容避重，右键可以添加或删除。 |
 | 拖动猫猫并松手 | 吸附到最近的窗口边缘，停在左侧时自动翻转，并自动记住停靠位置。 |
-| 右键 → 角色形象 | 跟随当前模型，或固定为 Gemini、Hydrogen、Carbon、Argon（菜单含迷你猫猫头像）。 |
+| 右键 → 角色形象 | 跟随当前模型（切模型自动换装并轻弹跳），或固定为 Gemini、Hydrogen、Carbon、Argon（子菜单含迷你猫猫头像）。 |
 | 右键 → 自定义音效 | 分别为按下和松开选取 WAV、MP3 或 M4A。留空的一侧静音，也可以恢复默认的小黄鸭点按声。 |
 | 右键 → 缩放／关闭猫猫 | 缩放范围为 50%～200%，自动保存偏好。关闭只对本次运行生效，重启反重力后会再次显示。 |
 
 ### 额度、提醒与本地数据
 
-插件在本机通过回环连接向 Antigravity 桌面后台查询配额，复用当前登录会话。Gemini 气泡展示服务返回的额度周期。查询结果短时缓存，收到轮次结算信号后会刷新。地区、套餐和宿主版本都可能影响可用字段。
+插件在本机通过回环连接向 Antigravity 桌面后台查询配额，复用当前登录会话。Gemini 气泡以矢量外框和弹入动效展示服务返回的额度周期与剩余时间。查询结果短时缓存，收到轮次结算信号后会刷新。地区、套餐和宿主版本都可能影响可用字段。
 
-插件通过 Windows 辅助功能读取模型选择和审批控件，通过 `PreInvocation` 和 `Stop` 钩子比较同一轮前后的余额。并行对话、额度重置或缺少起始数据时，猫猫会说明本轮用量无法单独计算。扣减反映账户余额变化，可能受其他设备或服务端延迟影响。
+插件通过 Windows 辅助功能读取模型选择和审批控件（等待批准时弹出「等待确认」徽章气泡并轻弹跳提醒），通过 `PreInvocation` 和 `Stop` 钩子比较同一轮前后的余额，以高亮胶囊展示单轮扣减、当前剩余额度及重置倒计时。并行对话、额度重置或缺少起始数据时，猫猫会说明本轮用量无法单独计算。扣减反映账户余额变化，可能受其他设备或服务端延迟影响。
 
-形象选择、缩放与停靠位置、个人语录、导入的声音和临时轮次状态保存在 `%LOCALAPPDATA%\QuotaBuddy`。轮次记录使用会话标识和额度快照。账户授权字段仅用于本机的配额请求。
+挂件会自动监测并恢复长时间运行、休眠唤醒、锁屏解锁或显示器切换后的子窗口层级与输入状态。形象选择（`appearance.txt`）、缩放与停靠位置（`layout.txt`）、个人语录（`quotes.txt`）、导入的声音（`sounds\`）和临时轮次状态保存在 `%LOCALAPPDATA%\QuotaBuddy`。轮次记录使用会话标识和额度快照。账户授权字段仅用于本机的配额请求。
 
 ## 开发与发布
 
@@ -76,7 +76,7 @@ agy plugin validate --strict .
 
 ## 替换角色图
 
-默认角色使用随包的蓝发猫耳小人。人物和思考气泡共用原稿 `assets\character-sheet.png`，由两份轮廓分别显示，点击后才在气泡内排入查询结果。如需只替换人物，可将透明 PNG 放在已安装插件的 `assets\mascot.png`，下次加载插件生效。
+默认角色使用随包的蓝发猫耳小人，人物通过 `assets\character.clip` 轮廓从原稿 `assets\character-sheet.png` 裁切显示；思考气泡则采用纯 WPF 矢量绘制，任意缩放与贴左翻转都清晰锐利。如需只替换人物，可将透明 PNG 放在已安装插件的 `assets\mascot.png`，下次加载插件生效。
 
 ### 模型角色和左键音效
 
