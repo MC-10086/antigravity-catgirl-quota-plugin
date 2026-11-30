@@ -1,6 +1,6 @@
 # 反重力猫猫插件维护交接报告
 
-**Antigravity Catgirl Quota Plugin** 面向 Windows x64 版 Antigravity 桌面应用。本报告对应 `v0.3.39`。仓库根目录就是插件根目录，Git 中随源码提交可执行文件，Agent 可以直接通过仓库 HTTPS 地址安装。
+**Antigravity Catgirl Quota Plugin** 面向 Windows x64 版 Antigravity 桌面应用。本报告对应 `v0.4.0`。仓库根目录就是插件根目录，Git 中随源码提交可执行文件，Agent 可以直接通过仓库 HTTPS 地址安装。
 
 ## 接手时先核对版本和标识
 
@@ -8,14 +8,14 @@
 | --- | --- |
 | 对外标识 | 仓库目录、`plugin.json` 的 `name`、MCP 的 `serverInfo.name` 和 ZIP 前缀均为 `antigravity-catgirl-quota-plugin`。 |
 | 旧版迁移 | `v0.3.35` 及更早版本的标识为 `quota-buddy`。先用 `agy plugin list --json` 检查；若旧版已启用，执行 `agy plugin disable quota-buddy`，再安装新版。从托盘退出并重开宿主，确保旧进程退出。 |
-| 用户设置 | `%LOCALAPPDATA%\QuotaBuddy` 仍是数据目录。`appearance.txt` 存固定形象，`quotes.txt` 及迁移标记存语录，`sounds\` 存自定义音效，`turns-<Windows 会话号>\` 存临时轮次状态。升级时保留这些文件。 |
+| 用户设置 | `%LOCALAPPDATA%\QuotaBuddy` 仍是数据目录。`appearance.txt` 存固定形象，`layout.txt` 存缩放比例与停靠边位置，`quotes.txt` 及迁移标记存语录，`sounds\` 存自定义音效，`turns-<Windows 会话号>\` 存临时轮次状态。升级时保留这些文件。 |
 | 构建产物 | `scripts/QuotaBuddy.exe` 供 MCP 和两个钩子共用。改动源码后，提交发布脚本重新构建的程序。 |
 
 ## 从界面现象找到代码
 
 | 现象 | 先看这里 |
 | --- | --- |
-| 猫猫消失、遮住托盘菜单或拖动错位 | `Widget.cs` 负责查找宿主、挂载 Windows 子窗口、显示与隐藏；`EdgeDock.cs` 负责吸附和翻转。左侧气泡由 `EdgeDock.PlaceBubble` 选位，`Widget.FaceBubble` 调整外框方向和文字位置。 |
+| 猫猫消失、遮住托盘菜单、长时运行后点不了或拖动错位 | `Widget.cs` 负责查找宿主、挂载 Windows 子窗口、Z-Order/禁用/唤醒自愈、显示与隐藏；`EdgeDock.cs` 负责吸附、翻转与 `layout.txt` 状态恢复。思考气泡由 `Widget.BuildVectorBubble` 纯矢量绘制，左侧气泡由 `EdgeDock.PlaceBubble` 选位，`Widget.FaceBubble` 调整外框方向和文字位置。 |
 | 切换模型后没有换装，或挤眼图不匹配 | `ModelSelectorEvents.cs` 监听模型选择器，`ApprovalPrompt.cs` 读取辅助功能控件，`MascotMedia.cs` 根据 `assets/mascots.json` 选择人物和按下图。先检查是否固定了某个角色。Carbon 与 Hydrogen 均使用完整原稿和同名 `.clip` 轮廓，按下图复用该轮廓。`MediaAudit.cs` 核对两种表情的肩膀、衣服和背景透明度。 |
 | 余额显示异常，或一轮结束后仍显示旧值 | `Quota.cs` 验证本机服务并查询额度，`BalanceCard.cs` 绘制百分比与倒计时。`TurnUsage.cs` 处理 `PreInvocation` 和 `Stop`，在结算后通知 `Widget.cs` 刷新缓存。并行、跨重置或起始快照缺失时不能单独归因。 |
 | 语录重复、自动收起后触发语录 | `Widget.cs` 只在手动关闭额度气泡后开启 1 秒窗口。点击猫猫只收起当前语录。语录手动或自动收起后，下次点击显示额度。`QuoteBook.cs` 按文本内容避重。只有一种语录时隔一次抽取再说。 |

@@ -81,6 +81,17 @@ class Regression {
         var partial=(Grid)fiveHour.Children[0];
         Check(((TextBlock)fiveHour.Children[2]).Text=="五小时剩余" && ((TextBlock)weekly.Children[2]).Text=="每周剩余" &&
               ((TextBlock)fiveHour.Children[1]).Text=="40%","localized periods, five-hour balance above weekly balance");
+        // Verify traffic-light quota colors (<15% coral pill + red ring, 15%-40% amber, >=40% green) and rounded arc caps.
+        var warningGroups=Quota.Groups(@"{""response"":{""groups"":[{""displayName"":""Gemini Models"",""buckets"":[{""bucketId"":""5h"",""displayName"":""Five Hour"",""remainingFraction"":0.12},{""bucketId"":""week"",""displayName"":""Weekly"",""remainingFraction"":0.34}]}]}}");
+        var warningCard=BalanceCard.Build(warningGroups);
+        var warnRows=(StackPanel)warningCard.Children[1];
+        var lowRow=(DockPanel)warnRows.Children[0];
+        var midRow=(DockPanel)warnRows.Children[1];
+        var lowArc=(System.Windows.Shapes.Path)((Grid)lowRow.Children[0]).Children[1];
+        var midArc=(System.Windows.Shapes.Path)((Grid)midRow.Children[0]).Children[1];
+        Check(lowRow.Children[1] is Border && ((TextBlock)((Border)lowRow.Children[1]).Child).Text=="12%","low quota (<15%) highlights value in coral pill");
+        Check(lowArc.Stroke.ToString()=="#FFE5484D" && midArc.Stroke.ToString()=="#FFE59400" &&
+              lowArc.StrokeStartLineCap==System.Windows.Media.PenLineCap.Round,"traffic-light rounded quota rings");
         foreach(string variant in new[]{"5-Hour Limit Remaining","Five-Hour Limit Remaining","5 hours","5h","FIVE_HOUR","五小时剩余"})
             Check(Quota.PeriodOf(null,variant,null)==Quota.Period.FiveHours,"recognize "+variant);
         Check(Quota.PeriodOf(null,"15-hour limit",null)==Quota.Period.Other,"do not misclassify 15-hour quota");
@@ -92,17 +103,21 @@ class Regression {
         finish.Buckets.Add(new TurnUsage.Bucket{Id="weekly",Value=79});
         finish.Buckets.Add(new TurnUsage.Bucket{Id="five",Value=38,Percent=true});
         var notice=TurnUsage.Difference(new TurnUsage.Turn{Before=start},finish);
-        Check(notice=="本轮消耗\n五小时额度 · 2%\n每周额度 · 1 额度单位","localized settlement order and units");
+        Check(notice=="本轮消耗\n五小时额度 · 2%\n剩余 38%\n每周额度 · 1 额度单位\n剩余 79 额度单位","localized settlement order, units and remaining balance");
         var now=DateTimeOffset.UtcNow.AddMinutes(1);
         var reset=now.AddHours(3).AddMinutes(12);
         start.Buckets[1].Reset=finish.Buckets[1].Reset=reset.ToString("o");
         var settlement=BalanceCard.ForNotice(TurnUsage.Difference(new TurnUsage.Turn{Before=start},finish));
+        Check(settlement.Children[1] is Border,"settlement renders highlighted usage pill");
         settlement.UpdateCountdowns(now);
-        Check(((TextBlock)settlement.Children[2]).Text=="3 小时 12 分钟后重置","settlement countdown is calculated at display time");
+        Check(((TextBlock)settlement.Children[2]).Text=="剩余 38% · 3 小时 12 分钟后重置","settlement countdown is calculated at display time with remaining balance");
         settlement.UpdateCountdowns(reset.AddSeconds(-30));
-        Check(((TextBlock)settlement.Children[2]).Text=="不到 1 分钟后重置","sub-minute reset countdown");
+        Check(((TextBlock)settlement.Children[2]).Text=="剩余 38% · 不到 1 分钟后重置","sub-minute reset countdown");
         settlement.UpdateCountdowns(reset);
-        Check(((TextBlock)settlement.Children[2]).Text=="已到重置时间","expired reset never displays negative time");
+        Check(((TextBlock)settlement.Children[2]).Text=="剩余 38% · 已到重置时间","expired reset never displays negative time");
+        var approvalCard=BalanceCard.BuildApproval();
+        Check(approvalCard!=null && approvalCard.Children[0] is Border && ((TextBlock)approvalCard.Children[1]).Text=="请求老大批准中...","approval notice renders styled badge card");
+        Check(BalanceCard.ForNotice("请求老大批准中...")==null,"plain notice text must not hijack approval card");
         var empty=(Grid)((DockPanel)periods.Children[2]).Children[0];
         var amount=(DockPanel)((StackPanel)list.Children[3]).Children[0];
         Check(((TextBlock)weekly.Children[1]).Text=="100%" && partial.Children[1] is System.Windows.Shapes.Path && empty.Children.Count==1,"full, partial and empty quota rings");
@@ -399,6 +414,12 @@ class Regression {
                 appearances.IsSubmenuOpen=true;PumpFor(80);
                 var choice=(MenuItem)appearances.Items[0];
                 Check(choice.ActualWidth>0 && System.Windows.PresentationSource.FromVisual(choice)!=null,"appearance submenu renders in a popup");
+                foreach(MenuItem skinItem in appearances.Items){
+                    var img=skinItem.Icon as Image;
+                    var bmp=img==null?null:img.Source as System.Windows.Media.Imaging.BitmapSource;
+                    Check(bmp!=null && bmp.PixelWidth==36 && bmp.PixelHeight==36,"appearance submenu items use compact 36x36 rasterized avatar icons");
+                }
+                Check(menu.Items.OfType<Separator>().Count()==2,"context menu includes section dividers");
                 if(!System.Windows.SystemParameters.HighContrast){
                     var check=(System.Windows.Shapes.Path)choice.Template.FindName("Check",choice);
                     Check(check.IsVisible==choice.IsChecked && check.Stroke!=null && choice.Foreground!=null,"submenu selection and theme resolve inside popup");
@@ -501,6 +522,38 @@ class Regression {
                     place.Invoke(restarted,new object[]{true});
                     Check((bool)type.GetField("shown",flags).GetValue(restarted),"fresh session shows the mascot again");
                 }
+                // Verify zoom and dock edge persistence via layout.txt in an isolated folder.
+                string layoutDir=Path.Combine(Path.GetTempPath(),"qb-layout-test-"+Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(layoutDir);
+                try{
+                    string pref=Path.Combine(layoutDir,"appearance.txt");
+                    string layoutFile=Path.Combine(layoutDir,"layout.txt");
+                    using(var first=new Widget(null,w=>new Quota.Balance{Error="test"},pref)){
+                        ((DispatcherTimer)type.GetField("tick",flags).GetValue(first)).Stop();
+                        type.GetMethod("LoadLayout",flags).Invoke(first,null);
+                        ((Slider)type.GetField("zoomSlider",flags).GetValue(first)).Value=135;
+                        first.SnapToEdge(new System.Windows.Point(8,180),travel);
+                        type.GetMethod("SaveLayout",flags).Invoke(first,null);
+                    }
+                    Check(File.Exists(layoutFile),"layout.txt must be persisted");
+                    using(var second=new Widget(null,w=>new Quota.Balance{Error="test"},pref)){
+                        ((DispatcherTimer)type.GetField("tick",flags).GetValue(second)).Stop();
+                        type.GetMethod("LoadLayout",flags).Invoke(second,null);
+                        var secondZoom=(Slider)type.GetField("zoomSlider",flags).GetValue(second);
+                        var secondDock=(EdgeDock)type.GetField("dock",flags).GetValue(second);
+                        var secondFacing=(System.Windows.Media.ScaleTransform)type.GetField("portraitFacing",flags).GetValue(second);
+                        Check(secondZoom.Value==135 && secondDock.IsLeft && secondFacing.ScaleX==-1 &&
+                              Math.Abs(secondDock.Fraction-(180.0-8.0)/travel.Height)<0.001,"zoom, dock edge, fraction and left flip must restore across restarts");
+                    }
+                    File.WriteAllText(layoutFile,"zoom=999\nedge=Bogus\nfraction=NaN");
+                    using(var corrupt=new Widget(null,w=>new Quota.Balance{Error="test"},pref)){
+                        ((DispatcherTimer)type.GetField("tick",flags).GetValue(corrupt)).Stop();
+                        type.GetMethod("LoadLayout",flags).Invoke(corrupt,null);
+                        var z=(Slider)type.GetField("zoomSlider",flags).GetValue(corrupt);
+                        var d=(EdgeDock)type.GetField("dock",flags).GetValue(corrupt);
+                        Check(z.Value==200 && !d.IsLeft,"out-of-range zoom clamps cleanly and invalid dock falls back to default");
+                    }
+                }finally{if(Directory.Exists(layoutDir))Directory.Delete(layoutDir,true);}
             }catch(Exception e){Console.Error.WriteLine("Portrait test: "+e.GetBaseException().Message);throw;}
             finally{widget.Dispose();}
         }

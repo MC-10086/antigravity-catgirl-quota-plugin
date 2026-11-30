@@ -29,8 +29,8 @@ agy plugin list --json
 也可以下载 Release 中的 Windows x64 ZIP 和同名 `.sha256` 文件。用下面的命令计算 ZIP 的 SHA-256，与校验文件中的值比对，再解压到一个新文件夹并安装：
 
 ```powershell
-Get-FileHash .\antigravity-catgirl-quota-plugin-0.3.39-windows-x64.zip -Algorithm SHA256
-Expand-Archive .\antigravity-catgirl-quota-plugin-0.3.39-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
+Get-FileHash .\antigravity-catgirl-quota-plugin-0.4.0-windows-x64.zip -Algorithm SHA256
+Expand-Archive .\antigravity-catgirl-quota-plugin-0.4.0-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
 agy plugin install .\antigravity-catgirl-quota-plugin
 ```
 
@@ -42,10 +42,10 @@ agy plugin install .\antigravity-catgirl-quota-plugin
 | --- | --- |
 | 左键点猫猫 | 显示额度和重置倒计时。再点收起，空闲 5 秒也会自动收起。 |
 | 手动收起额度后，1 秒内再点 | 随机说一句语录。点击猫猫可收起语录，空闲 5 秒也会自动收起。语录收起后，下次点击猫猫显示额度。语录按内容避重，右键可以添加或删除。 |
-| 拖动猫猫并松手 | 吸附到最近的窗口边缘，停在左侧时自动翻转。 |
-| 右键 → 角色形象 | 跟随当前模型，或固定为 Gemini、Hydrogen、Carbon、Argon。 |
+| 拖动猫猫并松手 | 吸附到最近的窗口边缘，停在左侧时自动翻转，并自动记住停靠位置。 |
+| 右键 → 角色形象 | 跟随当前模型，或固定为 Gemini、Hydrogen、Carbon、Argon（菜单含迷你猫猫头像）。 |
 | 右键 → 自定义音效 | 分别为按下和松开选取 WAV、MP3 或 M4A。留空的一侧静音，也可以恢复默认的小黄鸭点按声。 |
-| 右键 → 缩放／关闭猫猫 | 缩放范围为 50%～200%。关闭只对本次运行生效，重启反重力后会再次显示。 |
+| 右键 → 缩放／关闭猫猫 | 缩放范围为 50%～200%，自动保存偏好。关闭只对本次运行生效，重启反重力后会再次显示。 |
 
 ### 额度、提醒与本地数据
 
@@ -53,7 +53,7 @@ agy plugin install .\antigravity-catgirl-quota-plugin
 
 插件通过 Windows 辅助功能读取模型选择和审批控件，通过 `PreInvocation` 和 `Stop` 钩子比较同一轮前后的余额。并行对话、额度重置或缺少起始数据时，猫猫会说明本轮用量无法单独计算。扣减反映账户余额变化，可能受其他设备或服务端延迟影响。
 
-形象选择、个人语录、导入的声音和临时轮次状态保存在 `%LOCALAPPDATA%\QuotaBuddy`。轮次记录使用会话标识和额度快照。账户授权字段仅用于本机的配额请求。
+形象选择、缩放与停靠位置、个人语录、导入的声音和临时轮次状态保存在 `%LOCALAPPDATA%\QuotaBuddy`。轮次记录使用会话标识和额度快照。账户授权字段仅用于本机的配额请求。
 
 ## 开发与发布
 

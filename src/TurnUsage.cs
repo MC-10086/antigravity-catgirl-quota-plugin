@@ -29,6 +29,14 @@ internal static class TurnUsage {
     static readonly string MutexName=@"Local\QuotaBuddyTurns-"+System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
     internal static readonly string BalanceChangedName=MutexName+"-BalanceChanged";
     internal const string ResetPrefix="重置时间 ";
+    internal const string RemainingPrefix="剩余 ";
+
+    static string FormatValue(decimal value,bool percent){
+        if(!percent)return value.ToString("G29",CultureInfo.InvariantCulture)+" 额度单位";
+        if(value>0 && value<0.01m)return "<0.01%";
+        if(value<100 && value>99.99m)return ">99.99%";
+        return value.ToString("0.##",CultureInfo.InvariantCulture)+"%";
+    }
 
     internal static Sample Parse(string json,int pid){
         var sample=new Sample{HostPid=pid};
@@ -77,6 +85,7 @@ internal static class TurnUsage {
             if(used==0)continue;
             string label=item.Cycle==Quota.Period.FiveHours?"五小时额度":item.Cycle==Quota.Period.Weekly?"每周额度":b.Label;
             changes.Add(label+" · "+(used<0.01m?"<0.01":used.ToString("0.##",CultureInfo.InvariantCulture))+(b.Percent?"%":" 额度单位"));
+            changes.Add(RemainingPrefix+FormatValue(end.Value,b.Percent));
             DateTimeOffset reset;
             if(Quota.TryReset(end.Reset,out reset))changes.Add(ResetPrefix+reset.ToString("o",CultureInfo.InvariantCulture));
         }

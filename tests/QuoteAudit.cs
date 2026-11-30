@@ -99,6 +99,9 @@ internal static class QuoteAudit {
                 ExpireBubble(widget);
                 Check(!(bool)field("expanded"),"Quote did not auto-dismiss");
                 Click(cat);Check((bool)field("balanceBubble"),"Quota follows an expired quote");
+                book.Save(new[]{"请求老大批准中..."});
+                Click(cat);Click(cat);
+                Check((bool)field("quoteBubble") && ((Viewbox)field("bubbleContent")).Child==message && message.Text=="请求老大批准中...","Custom quote matching approval text must stay a plain quote");
                 book.Save(new string[0]);
                 Click(cat);Click(cat);
                 Check((bool)field("balanceBubble") && new QuoteBook(path).Pick()==null,"Empty list must keep showing quota across restarts");

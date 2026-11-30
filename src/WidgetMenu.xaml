@@ -4,8 +4,8 @@
     <Setter Property="Background" Value="{DynamicResource MenuSurface}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource MenuOutline}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="9"/>
-    <Setter Property="Padding" Value="4"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="5"/>
   </Style>
 
   <Style TargetType="ContextMenu" x:Key="WidgetMenu">
@@ -17,9 +17,25 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ContextMenu">
-          <Border Style="{StaticResource PanelFrame}">
-            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+          <Border Padding="8,6,10,12" Background="Transparent">
+            <Border Style="{StaticResource PanelFrame}">
+              <Border.Effect>
+                <DropShadowEffect BlurRadius="14" ShadowDepth="4" Direction="270" Opacity="0.34" Color="#000000"/>
+              </Border.Effect>
+              <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+            </Border>
           </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="Separator" x:Key="WidgetSeparator">
+    <Setter Property="Margin" Value="10,4,10,4"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Separator">
+          <Border Height="1" Background="{DynamicResource MenuSeparator}"/>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
@@ -31,7 +47,7 @@
       <Setter.Value>
         <ControlTemplate TargetType="MenuItem">
           <Grid>
-            <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="9,4" MinHeight="30">
+            <Border x:Name="Row" Background="Transparent" CornerRadius="6" Padding="9,4" MinHeight="31">
               <DockPanel LastChildFill="True">
                 <Grid DockPanel.Dock="Right" Width="18" x:Name="Mark" Visibility="Collapsed">
                   <Path x:Name="Chevron" Data="M 1,1 L 5,5 L 1,9" Visibility="Collapsed"
@@ -39,17 +55,26 @@
                   <Path x:Name="Check" Data="M 1,5 L 4,8 L 11,1" Visibility="Collapsed"
                         Stroke="{DynamicResource MenuAccent}" StrokeThickness="1.7" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
+                <ContentPresenter x:Name="IconHost" DockPanel.Dock="Left" ContentSource="Icon"
+                                  Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Visible"/>
                 <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
               </DockPanel>
             </Border>
-            <Popup x:Name="PART_Popup" Placement="Right" PlacementTarget="{Binding ElementName=Row}" AllowsTransparency="True"
+            <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-4" VerticalOffset="-6"
+                   PlacementTarget="{Binding ElementName=Row}" AllowsTransparency="True"
                    Focusable="False" IsOpen="{Binding IsSubmenuOpen,RelativeSource={RelativeSource TemplatedParent},Mode=OneWay}">
-              <Border Style="{StaticResource PanelFrame}" MinWidth="134">
-                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+              <Border Padding="6,6,10,12" Background="Transparent">
+                <Border Style="{StaticResource PanelFrame}" MinWidth="154">
+                  <Border.Effect>
+                    <DropShadowEffect BlurRadius="14" ShadowDepth="4" Direction="270" Opacity="0.34" Color="#000000"/>
+                  </Border.Effect>
+                  <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                </Border>
               </Border>
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
+            <Trigger Property="Icon" Value="{x:Null}"><Setter TargetName="IconHost" Property="Visibility" Value="Collapsed"/></Trigger>
             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource MenuHover}"/></Trigger>
             <Trigger Property="IsSubmenuOpen" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource MenuHover}"/></Trigger>
             <Trigger Property="HasItems" Value="True">

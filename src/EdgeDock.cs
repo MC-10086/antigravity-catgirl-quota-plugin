@@ -7,6 +7,17 @@ internal sealed class EdgeDock {
     Edge edge=Edge.Right;
     internal bool IsLeft { get { return edge==Edge.Left; } }
     double fraction=1;
+    internal string EdgeName { get { return edge.ToString(); } }
+    internal double Fraction { get { return fraction; } }
+    internal bool Restore(string edgeName,double savedFraction) {
+        Edge parsed;
+        if(string.IsNullOrWhiteSpace(edgeName) || !Enum.TryParse(edgeName.Trim(),true,out parsed) || !Enum.IsDefined(typeof(Edge),parsed))
+            return false;
+        if(double.IsNaN(savedFraction) || double.IsInfinity(savedFraction))return false;
+        edge=parsed;
+        fraction=Math.Min(1,Math.Max(0,savedFraction));
+        return true;
+    }
     internal static Rect Travel(Size client,Size mascot) {
         double dx=Math.Max(0,client.Width-mascot.Width),dy=Math.Max(0,client.Height-mascot.Height);
         double mx=Math.Min(8,dx/2),my=Math.Min(8,dy/2);
