@@ -19,20 +19,24 @@ internal static class Quota {
     static bool OwnsPort(int pid,int port) {
         int size=0;
         GetExtendedTcpTable(IntPtr.Zero,ref size,false,2,3,0);
-        if(size<4)return false;
-        var buffer=Marshal.AllocHGlobal(size);
-        try {
-            if(GetExtendedTcpTable(buffer,ref size,false,2,3,0)!=0)return false;
-            int count=Marshal.ReadInt32(buffer);
-            for(int i=0;i<count;i++) {
-                int offset=4+24*i;
-                int address=Marshal.ReadInt32(buffer,offset+4);
-                int networkPort=Marshal.ReadInt32(buffer,offset+8);
-                int localPort=((networkPort&255)<<8)|((networkPort>>8)&255);
-                if((address==0 || address==0x0100007f) && localPort==port && Marshal.ReadInt32(buffer,offset+20)==pid)return true;
-            }
-            return false;
-        }finally{Marshal.FreeHGlobal(buffer);}
+        for(int attempt=0;attempt<2 && size>=4;attempt++) {
+            var buffer=Marshal.AllocHGlobal(size);
+            try {
+                uint status=GetExtendedTcpTable(buffer,ref size,false,2,3,0);
+                if(status==122)continue; // ERROR_INSUFFICIENT_BUFFER: table grew between calls.
+                if(status!=0)return false;
+                int count=Marshal.ReadInt32(buffer);
+                for(int i=0;i<count;i++) {
+                    int offset=4+24*i;
+                    int address=Marshal.ReadInt32(buffer,offset+4);
+                    int networkPort=Marshal.ReadInt32(buffer,offset+8);
+                    int localPort=((networkPort&255)<<8)|((networkPort>>8)&255);
+                    if((address==0 || address==0x0100007f) && localPort==port && Marshal.ReadInt32(buffer,offset+20)==pid)return true;
+                }
+                return false;
+            }finally{Marshal.FreeHGlobal(buffer);}
+        }
+        return false;
     }
     internal static object Get(IDictionary<string,object> o,string key) {
         object v;return o!=null && o.TryGetValue(key,out v)?v:null;
@@ -167,7 +171,8 @@ internal static class Quota {
         }catch(WebException e){
             using(var response=e.Response as HttpWebResponse){
                 if(response!=null){
-                    string error=ReadBody(response);
+                    string error="";
+                    try{error=ReadBody(response);}catch(IOException){}catch(InvalidDataException){}
                     if(error.IndexOf("not currently available in your location",StringComparison.OrdinalIgnoreCase)>=0)
                         return "当前账户所在地区暂不支持额度查询。";
                     if(response.StatusCode==HttpStatusCode.Forbidden || error.IndexOf("PERMISSION_DENIED",StringComparison.OrdinalIgnoreCase)>=0)
@@ -193,29 +198,80 @@ internal static class Quota {
     }
     internal static string Read(IntPtr window,int timeout,Func<string,string> parse) {
         int pid;GetWindowThreadProcessId(window,out pid);
+        if(pid<=0)return "未找到反重力主窗口。";
         string expected;int session;
         using(var host=Process.GetProcessById(pid)){
             if(!host.ProcessName.Equals("Antigravity",StringComparison.OrdinalIgnoreCase))return "未找到反重力主窗口。";
             expected=Path.Combine(Path.GetDirectoryName(host.MainModule.FileName),@"resources\bin\language_server.exe");
             session=host.SessionId;
         }
-        string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),@".gemini\antigravity\daemon");
-        if(!Directory.Exists(directory))return "未找到反重力后台服务。";
-        int activePort=0;string auth=null;
-        foreach(string f in Directory.GetFiles(directory,"hub_*.json")){
+        return ReadFromServer(expected,session,timeout,(json,serverPid)=>parse(json));
+    }
+    static bool TryFindSessionServer(int session,out string expected,out int activePort,out int activeServer,out string auth,out string error) {
+        expected=null;activePort=0;activeServer=0;auth=null;error=null;
+        foreach(var host in Process.GetProcessesByName("Antigravity"))using(host){
             try{
-                var h=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(f));
-                int server,port;
-                if(!int.TryParse(Text(h,"pid"),out server)||!int.TryParse(Text(h,"httpPort"),out port)||port<=0||port>65535)continue;
-                using(var p=Process.GetProcessById(server)){
-                    if(p.SessionId!=session || !p.ProcessName.Equals("language_server",StringComparison.OrdinalIgnoreCase) ||
-                       !string.Equals(p.MainModule.FileName,expected,StringComparison.OrdinalIgnoreCase) || !OwnsPort(server,port))continue;
+                if(host.SessionId!=session)continue;
+                string exe=host.MainModule.FileName;
+                if(string.IsNullOrEmpty(exe))continue;
+                string candidate=Path.Combine(Path.GetDirectoryName(exe),@"resources\bin\language_server.exe");
+                if(expected!=null && !string.Equals(expected,candidate,StringComparison.OrdinalIgnoreCase)){
+                    error="检测到多个反重力实例，无法确认当前账户。";return false;
                 }
+                expected=candidate;
+            }catch(ArgumentException){}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}catch(UnauthorizedAccessException){}
+        }
+        if(expected==null){error="未找到反重力主窗口。";return false;}
+        return TryFindServer(expected,session,out activePort,out activeServer,out auth,out error);
+    }
+    static bool TryFindServer(string expected,int session,out int activePort,out int activeServer,out string auth,out string error) {
+        activePort=0;activeServer=0;auth=null;error=null;
+        string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),@".gemini\antigravity\daemon");
+        if(!Directory.Exists(directory)){error="未找到反重力后台服务。";return false;}
+        var liveServers=new HashSet<int>();
+        foreach(var p in Process.GetProcessesByName("language_server"))using(p){
+            try{
+                if(p.SessionId==session && string.Equals(p.MainModule.FileName,expected,StringComparison.OrdinalIgnoreCase))
+                    liveServers.Add(p.Id);
+            }catch(ArgumentException){}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}catch(UnauthorizedAccessException){}
+        }
+        if(liveServers.Count==0){error="未找到当前反重力的后台额度服务。";return false;}
+        var json=new JavaScriptSerializer();
+        foreach(string f in Directory.EnumerateFiles(directory,"hub_*.json")){
+            try{
+                var h=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(f));
+                int server,port;
+                if(!int.TryParse(Text(h,"pid"),out server)||!liveServers.Contains(server)||
+                   !int.TryParse(Text(h,"httpPort"),out port)||port<=0||port>65535||!OwnsPort(server,port))continue;
                 string ticket=Text(h,"csrfToken");if(string.IsNullOrWhiteSpace(ticket))continue;
-                if(activePort!=0 && activePort!=port)return "检测到多个反重力实例，无法确认当前账户。";
-                activePort=port;auth=ticket;
+                if(activePort!=0 && (activePort!=port || activeServer!=server)){
+                    error="检测到多个反重力实例，无法确认当前账户。";return false;
+                }
+                activePort=port;activeServer=server;auth=ticket;
             }catch(ArgumentException){}catch(IOException){}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}catch(UnauthorizedAccessException){}
         }
-        return activePort==0?"未找到当前反重力的后台额度服务。":Request(activePort,auth,timeout,parse);
+        if(activePort==0){error="未找到当前反重力的后台额度服务。";return false;}
+        return true;
+    }
+    internal static int FindActiveServerPid(int session) {
+        int found=0;
+        foreach(var p in Process.GetProcessesByName("language_server"))using(p){
+            try{
+                if(p.SessionId!=session)continue;
+                if(found!=0)return 0;
+                found=p.Id;
+            }catch(ArgumentException){}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}catch(UnauthorizedAccessException){}
+        }
+        return found;
+    }
+    internal static string ReadForSession(int session,int timeout,Func<string,int,string> parse) {
+        string expected,auth,error;int port,server;
+        if(!TryFindSessionServer(session,out expected,out port,out server,out auth,out error))return error;
+        return Request(port,auth,timeout,json=>parse(json,server));
+    }
+    static string ReadFromServer(string expected,int session,int timeout,Func<string,int,string> parse) {
+        string auth,error;int port,server;
+        if(!TryFindServer(expected,session,out port,out server,out auth,out error))return error;
+        return Request(port,auth,timeout,json=>parse(json,server));
     }
 }

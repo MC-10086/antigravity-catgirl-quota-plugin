@@ -68,6 +68,12 @@ internal static class SoundAudit {
                 open();action("恢复默认");settings.Load();
                 pointer.Down(900);pointer.Up(910,false);
                 Check(!settings.Enabled && played.Count==1 && Path.GetFileName(played[0])=="tap.wav","Restore bundled tap audio");
+                string orphanGuid=Path.Combine(folder,"sounds",Guid.NewGuid().ToString("N")+".wav");
+                string keepUser=Path.Combine(folder,"sounds","keep-me.wav");
+                File.WriteAllBytes(orphanGuid,new byte[]{1,2,3,4});
+                File.WriteAllBytes(keepUser,new byte[]{1,2,3,4});
+                settings.Load();
+                Check(!File.Exists(orphanGuid) && File.Exists(keepUser),"Load cleans orphaned imported GUID WAVs while preserving unrelated files");
             }
         }finally{if(Directory.Exists(folder))Directory.Delete(folder,true);}
     }

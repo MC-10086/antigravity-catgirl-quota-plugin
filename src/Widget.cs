@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -51,7 +52,13 @@ internal sealed class Widget : Decorator, IDisposable {
     readonly PointerSounds pointerSounds;
     readonly ContextMenu sizeMenu=new ContextMenu();
     readonly MenuItem appearanceMenu=new MenuItem{Header="角色形象"};
-    readonly string appearancePath,layoutPath;
+    readonly MenuItem alertsMenu=new MenuItem{Header="提醒与联动"};
+    readonly MenuItem refillToastItem=new MenuItem{Header="额度回满弹窗提醒",IsCheckable=true,IsChecked=true};
+    readonly MenuItem approvalAlertItem=new MenuItem{Header="审批提示音与后台通知",IsCheckable=true,IsChecked=true};
+    readonly MenuItem workingPulseItem=new MenuItem{Header="干活呼吸与状态角标",IsCheckable=true,IsChecked=true};
+    readonly string appearancePath,layoutPath,alertsPath,refillPath,logoPath;
+    AlertSettings alerts=new AlertSettings();
+    readonly RefillMonitor refillMonitor;
     readonly QuoteBook quotes;
     QuoteEditor quoteEditor;
     readonly CustomSounds customSounds;
@@ -65,7 +72,10 @@ internal sealed class Widget : Decorator, IDisposable {
     };
     readonly ScaleTransform portraitFacing=new ScaleTransform(1,1);
     readonly ScaleTransform pressScale=new ScaleTransform(1,1);
+    readonly ScaleTransform breathScale=new ScaleTransform(1,1);
     readonly ScaleTransform bubbleScale=new ScaleTransform(1,1);
+    readonly ScaleTransform workingBadgeScale=new ScaleTransform(1,1);
+    readonly Border workingBadge;
     const double PressedHeight=0.84, ReboundHeight=1.025, WidthGainPerHeightLost=0.375;
     static readonly DependencyProperty PortraitHeightScaleProperty=DependencyProperty.Register(
         "PortraitHeightScale",typeof(double),typeof(Widget),new PropertyMetadata(1.0,OnPortraitHeightChanged));
@@ -107,23 +117,51 @@ internal sealed class Widget : Decorator, IDisposable {
     Point placedAt;
     double placedZoom;
     int generation;
-    bool approvalPending,checkingApproval;
+    bool approvalPending,checkingApproval,approvalNotified;
     bool approvalBubble,usageBubble,balanceBubble;
+    bool agentWorking,breathingActive,checkingRefill,checkingActive;
     volatile bool reattachNeeded;
     bool envSubscribed;
     string interruptedUsage;
-    DateTime nextCheck;
-    static SolidColorBrush ColorOf(string value){return (SolidColorBrush)new BrushConverter().ConvertFromString(value);}
+    DateTime nextCheck,nextUiaCheck,nextActiveCheck,nextBgApprovalCheck,nextSayCheck,nextRefillCheck;
+    int lastCheckedPid;
+    bool lastCheckedIsAntigravity;
+    TimeSpan lastPidCheckAt;
+    internal bool IsLeader { get { return leader; } }
+    static SolidColorBrush ColorOf(string value){
+        var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
+        brush.Freeze();
+        return brush;
+    }
+    static Border BuildWorkingBadge(){
+        var dots=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+        string[] hexes=new[]{"#2B6EF3","#5B90FF","#8BB9FE"};
+        for(int i=0;i<hexes.Length;i++){
+            dots.Children.Add(new System.Windows.Shapes.Ellipse{
+                Width=4.5,Height=4.5,Fill=ColorOf(hexes[i]),Margin=new Thickness(i==0?0:2.5,0,0,0)
+            });
+        }
+        return new Border{
+            Background=ColorOf("#F2FFFFFF"),BorderBrush=ColorOf("#7AB3FF"),BorderThickness=new Thickness(1),
+            CornerRadius=new CornerRadius(7),Padding=new Thickness(5.5,3,5.5,3),
+            IsHitTestVisible=false,Visibility=Visibility.Collapsed,Child=dots
+        };
+    }
     public Widget():this(TurnUsage.BalanceChangedName,Quota.Read,Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QuotaBuddy","appearance.txt")){}
     internal Widget(string signalName,Func<IntPtr,Quota.Balance> readQuota,string appearancePath=null) {
         this.appearancePath=appearancePath;
-        layoutPath=appearancePath==null?null:Path.Combine(Path.GetDirectoryName(appearancePath),"layout.txt");
-        quotes=new QuoteBook(appearancePath==null?null:Path.Combine(Path.GetDirectoryName(appearancePath),"quotes.txt"));
+        string dataDir=appearancePath==null?null:Path.GetDirectoryName(appearancePath);
+        layoutPath=dataDir==null?null:Path.Combine(dataDir,"layout.txt");
+        alertsPath=dataDir==null?null:Path.Combine(dataDir,"alerts.txt");
+        refillPath=dataDir==null?null:Path.Combine(dataDir,"refill-watch.txt");
+        refillMonitor=new RefillMonitor(refillPath);
+        quotes=new QuoteBook(dataDir==null?null:Path.Combine(dataDir,"quotes.txt"));
         balanceChanged=new EventWaitHandle(false,EventResetMode.AutoReset,signalName);
         this.readQuota=readQuota;
         Focusable=false;
         var assets=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"..\assets"));
+        logoPath=Path.Combine(assets,"logo.png");
         var sheet=new BitmapImage();
         sheet.BeginInit();sheet.CacheOption=BitmapCacheOption.OnLoad;
         sheet.UriSource=new Uri(Path.Combine(assets,"character-sheet.png"));sheet.EndInit();sheet.Freeze();
@@ -139,13 +177,17 @@ internal sealed class Widget : Decorator, IDisposable {
         bubble.Children.Add(new Viewbox{Child=bubbleArt,Stretch=Stretch.Uniform});
         var portrait=ArtPart(sheet,assets,"character");
         media=new MascotMedia(assets,portrait);
-        customSounds=new CustomSounds(appearancePath==null?null:Path.Combine(Path.GetDirectoryName(appearancePath),"sounds"));
+        customSounds=new CustomSounds(dataDir==null?null:Path.Combine(dataDir,"sounds"));
         pointerSounds=new PointerSounds(media,audio.Enqueue,customSounds);
         portrait.RenderTransformOrigin=new Point(0.5,1);
         var transforms=new TransformGroup();
         transforms.Children.Add(portraitFacing);
         transforms.Children.Add(pressScale);
+        transforms.Children.Add(breathScale);
         portrait.RenderTransform=transforms;
+        portrait.CacheMode=new BitmapCache(2.0);
+        workingBadge=BuildWorkingBadge();
+        workingBadge.RenderTransform=workingBadgeScale;
         button=new Button{Content=portrait,BorderThickness=new Thickness(0),Padding=new Thickness(0),
             Width=130,Height=128,VerticalAlignment=VerticalAlignment.Bottom,Focusable=false,
             Cursor=System.Windows.Input.Cursors.Hand,HorizontalAlignment=HorizontalAlignment.Right};
@@ -167,6 +209,17 @@ internal sealed class Widget : Decorator, IDisposable {
         var manageSounds=new MenuItem{Header="自定义音效"};
         manageSounds.Click+=(s,e)=>OpenSoundEditor();
         sizeMenu.Items.Add(manageSounds);
+        refillToastItem.Click+=(s,e)=>{alerts.RefillToast=refillToastItem.IsChecked;alerts.Save(alertsPath);};
+        approvalAlertItem.Click+=(s,e)=>{alerts.ApprovalAlert=approvalAlertItem.IsChecked;alerts.Save(alertsPath);};
+        workingPulseItem.Click+=(s,e)=>{alerts.WorkingPulse=workingPulseItem.IsChecked;alerts.Save(alertsPath);UpdateBreathingVisual();};
+        var testToastItem=new MenuItem{Header="测试右下角提醒"};
+        testToastItem.Click+=(s,e)=>TestRefillToast();
+        alertsMenu.Items.Add(refillToastItem);
+        alertsMenu.Items.Add(approvalAlertItem);
+        alertsMenu.Items.Add(workingPulseItem);
+        alertsMenu.Items.Add(new Separator());
+        alertsMenu.Items.Add(testToastItem);
+        sizeMenu.Items.Add(alertsMenu);
         sizeMenu.Items.Add(new Separator());
         var closeItem=new MenuItem{Header="关闭猫猫"};
         if(!SystemParameters.HighContrast)closeItem.SetResourceReference(Control.ForegroundProperty,"MenuCloseInk");
@@ -193,7 +246,8 @@ internal sealed class Widget : Decorator, IDisposable {
             area.PreviewMouseWheel+=(s,e)=>ResetBubbleIdle();
             area.PreviewKeyDown+=(s,e)=>ResetBubbleIdle();
         }
-        Panel.SetZIndex(bubble,1);layout.Children.Add(button);layout.Children.Add(bubble);Child=layout;
+        Panel.SetZIndex(bubble,1);Panel.SetZIndex(workingBadge,3);
+        layout.Children.Add(button);layout.Children.Add(bubble);layout.Children.Add(workingBadge);Child=layout;
         sizeMenu.Closed+=(s,e)=>SaveLayout();
         tick.Interval=TimeSpan.FromMilliseconds(220);tick.Tick+=(s,e)=>Follow();tick.Start();
     }
@@ -227,6 +281,7 @@ internal sealed class Widget : Decorator, IDisposable {
         pointerSounds.Cancel();
         if(pressed)AnimatePortrait(null);
         pressed=false;dragging=false;
+        UpdateBreathingVisual();
     }
     static bool IsPrimaryButtonDown(){
         int vk=GetSystemMetrics(23)!=0?0x02:0x01; // SM_SWAPBUTTON: VK_RBUTTON vs VK_LBUTTON
@@ -303,10 +358,14 @@ internal sealed class Widget : Decorator, IDisposable {
                     try{
                         string path=Path.Combine(assets,file);
                         if(File.Exists(path)){
-                            using(var stream=File.OpenRead(path)){
-                                var dec=new PngBitmapDecoder(stream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
-                                src=dec.Frames[0];
-                            }
+                            var thumb=new BitmapImage();
+                            thumb.BeginInit();
+                            thumb.CacheOption=BitmapCacheOption.OnLoad;
+                            thumb.DecodePixelWidth=128;
+                            thumb.UriSource=new Uri(path);
+                            thumb.EndInit();
+                            thumb.Freeze();
+                            src=thumb;
                         }
                     }catch(Exception){}
                 }
@@ -316,7 +375,9 @@ internal sealed class Widget : Decorator, IDisposable {
                     dc.PushClip(new EllipseGeometry(new Point(c,c),r-0.4,r-0.4));
                     double scale=(r*2.45)/560.0;
                     double fx=c-865.0*scale,fy=c-825.0*scale;
-                    dc.DrawImage(src,new Rect(fx,fy,src.PixelWidth*scale,src.PixelHeight*scale));
+                    double drawW=1254.0*scale;
+                    double drawH=src.PixelWidth>0?drawW*src.PixelHeight/src.PixelWidth:drawW;
+                    dc.DrawImage(src,new Rect(fx,fy,drawW,drawH));
                     dc.Pop();
                 }
                 var ring=new Pen(new SolidColorBrush((Color)ColorConverter.ConvertFromString(ringHex)),1.3);ring.Freeze();
@@ -403,7 +464,8 @@ internal sealed class Widget : Decorator, IDisposable {
                     int z;
                     double f;
                     if(key.Equals("zoom",StringComparison.OrdinalIgnoreCase) && int.TryParse(val,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out z)){
-                        z=Math.Min(200,Math.Max(50,(int)(Math.Round(z/5.0)*5)));
+                        z=Math.Min(200,Math.Max(50,z));
+                        z=(int)(Math.Round(z/5.0)*5);
                         zoomSlider.Value=z;
                     }else if(key.Equals("edge",StringComparison.OrdinalIgnoreCase)){
                         edgeName=val;
@@ -516,8 +578,11 @@ internal sealed class Widget : Decorator, IDisposable {
         soundEditor.Show();
     }
     void ShowBubbleNotice(string text,BalanceCard card){
+        ShowBubbleNotice(text,card,IdleTimeout);
+    }
+    void ShowBubbleNotice(string text,BalanceCard card,TimeSpan timeout){
         Collapse();expanded=true;
-        ResetBubbleIdle();
+        ArmBubbleIdle(timeout);
         bubble.Visibility=Visibility.Visible;message.Text=text;
         if(card!=null)bubbleContent.Child=card;
         if(shown)AnimateBubbleOpen();
@@ -528,6 +593,150 @@ internal sealed class Widget : Decorator, IDisposable {
     void ShowQuote(string line){
         ShowBubbleNotice(line,null);
         quoteBubble=true;message.FontSize=23;message.FontWeight=FontWeights.Bold;
+    }
+    void LoadAlerts(){
+        alerts=AlertSettings.Load(alertsPath);
+        refillToastItem.IsChecked=alerts.RefillToast;
+        approvalAlertItem.IsChecked=alerts.ApprovalAlert;
+        workingPulseItem.IsChecked=alerts.WorkingPulse;
+        UpdateBreathingVisual();
+    }
+    internal void SetAgentWorking(bool active){
+        if(active==agentWorking){UpdateBreathingVisual();return;}
+        bool finished=agentWorking && !active;
+        agentWorking=active;
+        if(active)nextUiaCheck=DateTime.MinValue;
+        UpdateBreathingVisual();
+        if(finished && shown && !pressed && !dragging && alerts.WorkingPulse)ReboundPortrait();
+    }
+    void UpdateBreathingVisual(){
+        bool shouldBreathe=agentWorking && alerts.WorkingPulse && shown && !pressed && !dragging && !closedForSession;
+        if(shouldBreathe){
+            if(!breathingActive){
+                breathingActive=true;
+                var ease=new SineEase{EasingMode=EasingMode.EaseInOut};
+                var duration=TimeSpan.FromMilliseconds(1600);
+                var animY=new DoubleAnimation(1.0,1.032,duration){
+                    AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=ease
+                };
+                var animX=new DoubleAnimation(1.0,0.992,duration){
+                    AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=ease
+                };
+                var animBadge=new DoubleAnimation(0.45,1.0,duration){
+                    AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=ease
+                };
+                // Layered HWNDs copy the full surface on every tick; 8 FPS aligned across all 3 timelines
+                // keeps the slow 4px breathing motion smooth while cutting UpdateLayeredWindow traffic by >60%.
+                Timeline.SetDesiredFrameRate(animY,8);
+                Timeline.SetDesiredFrameRate(animX,8);
+                Timeline.SetDesiredFrameRate(animBadge,8);
+                breathScale.BeginAnimation(ScaleTransform.ScaleYProperty,animY);
+                breathScale.BeginAnimation(ScaleTransform.ScaleXProperty,animX);
+                workingBadge.Visibility=Visibility.Visible;
+                workingBadge.BeginAnimation(OpacityProperty,animBadge);
+            }
+        }else if(breathingActive || workingBadge.Visibility!=Visibility.Collapsed){
+            breathingActive=false;
+            breathScale.BeginAnimation(ScaleTransform.ScaleXProperty,null);
+            breathScale.BeginAnimation(ScaleTransform.ScaleYProperty,null);
+            breathScale.ScaleX=1.0;breathScale.ScaleY=1.0;
+            workingBadge.BeginAnimation(OpacityProperty,null);
+            workingBadge.Opacity=1.0;
+            workingBadge.Visibility=Visibility.Collapsed;
+        }
+    }
+    void ActivateHost(){
+        Dispatcher.BeginInvoke(new Action(()=>{
+            if(closedForSession || host==IntPtr.Zero || !IsWindow(host))return;
+            if(IsIconic(host))ShowWindow(host,9); // SW_RESTORE
+            SetForegroundWindow(host);
+        }));
+    }
+    internal void DeliverAgentSay(TurnUsage.SayRequest request){
+        if(request==null || string.IsNullOrWhiteSpace(request.Message) || closedForSession)return;
+        if(leader)Dispatcher.BeginInvoke(new Action(()=>SayFromAgent(request)));
+        else TurnUsage.EnqueueSay(request);
+    }
+    internal void SayFromAgent(TurnUsage.SayRequest request){
+        if(closedForSession || request==null || string.IsNullOrWhiteSpace(request.Message))return;
+        int secs=Math.Min(20,Math.Max(3,request.DurationSeconds>0?request.DurationSeconds:6));
+        if(request.Toast){
+            Action fallback=request.Sound?(Action)(()=>DesktopAlert.PlayChime(ChimeKind.Mascot)):null;
+            DesktopAlert.ShowToastAsync("反重力猫猫",request.Message,logoPath,!request.Sound,"mascot",ActivateHost,fallback);
+        }else if(request.Sound){
+            DesktopAlert.PlayChime(ChimeKind.Mascot);
+        }
+        if(!approvalPending){
+            ShowBubbleNotice(request.Message,BalanceCard.BuildAgentMessage(request.Message),TimeSpan.FromSeconds(secs));
+            if(shown && !pressed && !dragging)ReboundPortrait();
+        }
+    }
+    internal void ObserveQuota(List<Quota.Group> groups){
+        if(groups==null || groups.Count==0 || closedForSession)return;
+        if(Dispatcher.CheckAccess())HandleQuotaGroups(groups);
+        else Dispatcher.BeginInvoke(new Action(()=>HandleQuotaGroups(groups)));
+    }
+    internal void HandleQuotaGroups(List<Quota.Group> groups){
+        if(groups==null || groups.Count==0 || closedForSession)return;
+        var refilled=refillMonitor.Observe(groups,DateTimeOffset.UtcNow);
+        if(refilled.Count==0 || !alerts.RefillToast)return;
+        inFlight=null;
+        DesktopAlert.ShowToastAsync(RefillMonitor.FormatToastTitle(refilled),
+            RefillMonitor.FormatToastBody(refilled),logoPath,false,"refill",ActivateHost,
+            ()=>DesktopAlert.PlayChime(ChimeKind.Refill));
+        if(shown && !pressed && !dragging && !approvalPending && host!=IntPtr.Zero && GetForegroundWindow()==host){
+            if(!balanceBubble)ShowBubbleNotice(RefillMonitor.FormatBubbleText(refilled),BalanceCard.BuildRefill(refilled),TimeSpan.FromSeconds(8));
+            ReboundPortrait();
+        }
+    }
+    void TestRefillToast(){
+        sizeMenu.IsOpen=false;
+        var sample=new List<RefillEvent>{new RefillEvent{Period=Quota.Period.FiveHours,Label="五小时额度"}};
+        DesktopAlert.ShowToastAsync(RefillMonitor.FormatToastTitle(sample),
+            RefillMonitor.FormatToastBody(sample),logoPath,false,"refill",ActivateHost,
+            ()=>DesktopAlert.PlayChime(ChimeKind.Refill));
+        ShowBubbleNotice(RefillMonitor.FormatBubbleText(sample),BalanceCard.BuildRefill(sample),TimeSpan.FromSeconds(6));
+        if(shown && !pressed)ReboundPortrait();
+    }
+    async void CheckRefillProbe(){
+        if(!leader || closedForSession || !alerts.RefillToast || checkingRefill)return;
+        var utc=DateTime.UtcNow;
+        if(utc<nextRefillCheck)return;
+        nextRefillCheck=utc.AddSeconds(5);
+        var now=DateTimeOffset.UtcNow;
+        if(!refillMonitor.ShouldProbe(now))return;
+        checkingRefill=true;
+        refillMonitor.MarkProbeStarted(now);
+        try{
+            var groups=await Task.Run(()=>{
+                try{
+                    int session;
+                    using(var self=Process.GetCurrentProcess())session=self.SessionId;
+                    List<Quota.Group> parsed=null;
+                    Quota.ReadForSession(session,6000,(json,serverPid)=>{parsed=Quota.Groups(json);return "";});
+                    return parsed;
+                }catch(Exception){return null;}
+            });
+            if(!closedForSession && groups!=null && groups.Count>0)HandleQuotaGroups(groups);
+        }finally{checkingRefill=false;}
+    }
+    async void CheckActiveTurn(){
+        if(checkingActive || closedForSession)return;
+        checkingActive=true;
+        try{
+            bool active=await Task.Run(()=>{try{return TurnUsage.HasActiveTurn();}catch(Exception){return false;}});
+            if(!closedForSession)SetAgentWorking(active);
+        }finally{checkingActive=false;}
+    }
+    async void CheckBackgroundApproval(IntPtr window){
+        if(checkingApproval || closedForSession || window==IntPtr.Zero)return;
+        checkingApproval=true;
+        var current=surface;
+        try{
+            var state=await Task.Run(()=>{try{return ApprovalPrompt.ReadWindow(window);}catch(Exception){return null;}});
+            if(closedForSession || current!=surface || !IsWindow(window))return;
+            if(state!=null)ApprovalChanged(state.Waiting);
+        }finally{checkingApproval=false;}
     }
     void RememberUsage(){
         if(!usageBubble)return;
@@ -540,14 +749,29 @@ internal sealed class Widget : Decorator, IDisposable {
         Collapse();
     }
     void ApprovalChanged(bool waiting){
+        if(!waiting)approvalNotified=false;
         if(waiting==approvalPending)return;
         approvalPending=waiting;
         if(waiting){
             RememberUsage();
             ShowBubbleNotice("请求老大批准中...",BalanceCard.BuildApproval());approvalBubble=true;
             if(shown && !pressed)ReboundPortrait();
+            if(alerts.ApprovalAlert && !approvalNotified && leader){
+                approvalNotified=true;
+                bool foreground=host!=IntPtr.Zero && GetForegroundWindow()==host;
+                if(foreground){
+                    DesktopAlert.PlayChime(ChimeKind.Approval);
+                }else{
+                    DesktopAlert.ShowToastAsync("反重力猫猫 · 请求老大批准",
+                        "Antigravity 有操作正在等待你确认（点击返回窗口）",logoPath,false,"approval",ActivateHost,
+                        ()=>DesktopAlert.PlayChime(ChimeKind.Approval));
+                }
+            }
         }
-        else if(approvalBubble)Collapse();
+        else{
+            approvalNotified=false;
+            if(approvalBubble)Collapse();
+        }
     }
     async void CheckActivity(){
         var now=DateTime.UtcNow;
@@ -566,7 +790,11 @@ internal sealed class Widget : Decorator, IDisposable {
                 }
             }
         }
-        if(checkingApproval)return;
+        if(checkingApproval || now<nextUiaCheck)return;
+        // Fast UIA polling while an agent turn/approval is live or before initial model discovery;
+        // back off to 8s while idle so Chromium isn't continuously crawled over COM IPC.
+        bool fastUia=agentWorking || approvalPending || currentModel==null;
+        nextUiaCheck=now.AddSeconds(fastUia?1.5:8.0);
         checkingApproval=true;
         var current=surface;var window=host;
         int ticket=generation,modelTicket=modelRevision;
@@ -583,6 +811,8 @@ internal sealed class Widget : Decorator, IDisposable {
     bool InvalidateSettledBalance(){
         if(!balanceChanged.WaitOne(0))return false;
         inFlight=null;
+        nextCheck=DateTime.MinValue;
+        nextActiveCheck=DateTime.MinValue;
         return true;
     }
     void UpdateVisibleBalance(bool becameVisible){
@@ -602,7 +832,12 @@ internal sealed class Widget : Decorator, IDisposable {
         queryHost=target;
         queryAge.Restart();
         inFlight=Task.Run(()=>{
-            try{return readQuota(target);}
+            try{
+                var result=readQuota(target);
+                if(result!=null && result.Error==null && result.Groups!=null && result.Groups.Count>0)
+                    ObserveQuota(result.Groups);
+                return result;
+            }
             catch(Exception){return new Quota.Balance{Error="暂时没查到，请点击气泡重试。"};}
         });
         return inFlight;
@@ -656,10 +891,15 @@ internal sealed class Widget : Decorator, IDisposable {
         // Reuse only the attached frame's verified process identity. Its visibility,
         // popup ownership and menu state can change between ticks and are checked above.
         if(front==host && pid==hostPid)return true;
-        try{using(var p=Process.GetProcessById(pid))return p.ProcessName.Equals("Antigravity",StringComparison.OrdinalIgnoreCase);}
-        catch(ArgumentException){return false;}
-        catch(InvalidOperationException){return false;}
-        catch(System.ComponentModel.Win32Exception){return false;}
+        var elapsed=lifetime.Elapsed;
+        if(pid==lastCheckedPid && elapsed-lastPidCheckAt<TimeSpan.FromSeconds(5))return lastCheckedIsAntigravity;
+        bool isAntigravity=false;
+        try{using(var p=Process.GetProcessById(pid))isAntigravity=p.ProcessName.Equals("Antigravity",StringComparison.OrdinalIgnoreCase);}
+        catch(ArgumentException){}
+        catch(InvalidOperationException){}
+        catch(System.ComponentModel.Win32Exception){}
+        lastCheckedPid=pid;lastCheckedIsAntigravity=isAntigravity;lastPidCheckAt=elapsed;
+        return isAntigravity;
     }
     bool Metrics(out Size client,out Matrix scale) {
         client=new Size();scale=Matrix.Identity;
@@ -713,6 +953,7 @@ internal sealed class Widget : Decorator, IDisposable {
         }
         if(!pressed)return;
         e.Handled=true;
+        UpdateBreathingVisual();
         media.SetPressed(true);
         audio.BeginGesture();
         pointerSounds.Down(e.Timestamp);
@@ -748,6 +989,7 @@ internal sealed class Widget : Decorator, IDisposable {
             ReboundPortrait();
             ClickMascot();
         }else AnimatePortrait(null);
+        UpdateBreathingVisual();
         Follow();
     }
     internal void SnapToEdge(Point position,Rect travel) {
@@ -787,6 +1029,12 @@ internal sealed class Widget : Decorator, IDisposable {
             if(sep!=null)sep.Style=sepStyle;
         }
         foreach(MenuItem item in appearanceMenu.Items)item.Style=itemStyle;
+        foreach(var entry in alertsMenu.Items){
+            var item=entry as MenuItem;
+            if(item!=null)item.Style=itemStyle;
+            var sep=entry as Separator;
+            if(sep!=null)sep.Style=sepStyle;
+        }
         zoomSlider.Style=(Style)sizeMenu.Resources["WidgetSlider"];
         sizeMenu.Opened+=(s,e)=>RefreshMenuTheme();
     }
@@ -851,6 +1099,7 @@ internal sealed class Widget : Decorator, IDisposable {
         };
         host=parent;hostPid=verifiedPid;
         nextCheck=DateTime.MinValue;
+        nextUiaCheck=DateTime.MinValue;
         SetSelectedModel(null);
         surface.SizeToContent=SizeToContent.Manual;
         surface.CompositionTarget.BackgroundColor=Colors.Transparent;
@@ -868,6 +1117,7 @@ internal sealed class Widget : Decorator, IDisposable {
         if(!shown)return;
         shown=false;
         approvalPending=false;
+        UpdateBreathingVisual();
         ShowWindow(surface.Handle,0);
         SuspendBubble();
     }
@@ -904,6 +1154,11 @@ internal sealed class Widget : Decorator, IDisposable {
         bounds.Union(new Rect(speech,size));
         Canvas.SetLeft(button,mascotAt.X-bounds.X);Canvas.SetTop(button,mascotAt.Y-bounds.Y);
         Canvas.SetLeft(bubble,speech.X-bounds.X);Canvas.SetTop(bubble,speech.Y-bounds.Y);
+        double badgeX=dock.IsLeft?(mascotAt.X-bounds.X+mascot.Width-30*zoom):(mascotAt.X-bounds.X+6*zoom);
+        double badgeY=mascotAt.Y-bounds.Y+6*zoom;
+        double badgeZoom=Math.Max(0.75,Math.Min(1.25,zoom));
+        workingBadgeScale.ScaleX=badgeZoom;workingBadgeScale.ScaleY=badgeZoom;
+        Canvas.SetLeft(workingBadge,Math.Max(0,badgeX));Canvas.SetTop(workingBadge,Math.Max(0,badgeY));
         int x=(int)Math.Round(bounds.X*scale.M11),y=(int)Math.Round(bounds.Y*scale.M22);
         int w=(int)Math.Ceiling(bounds.Width*scale.M11),h=(int)Math.Ceiling(bounds.Height*scale.M22);
         if(!shown || force || x!=lastX || y!=lastY || w!=lastWidth || h!=lastHeight){
@@ -940,17 +1195,27 @@ internal sealed class Widget : Decorator, IDisposable {
             SubscribeEnvironmentEvents();
             LoadAppearance();
             LoadLayout();
+            LoadAlerts();
             customSounds.Load();
         }
         FollowWindow(GetForegroundWindow());
     }
     internal void FollowWindow(IntPtr front){
         if(closedForSession)return;
+        if(leader){
+            CheckRefillProbe();
+            var nowUtc=DateTime.UtcNow;
+            if(nowUtc>=nextActiveCheck){
+                nextActiveCheck=nowUtc.AddSeconds(agentWorking?1.5:3.0);
+                CheckActiveTurn();
+            }
+        }
         if(sizeMenu.IsOpen){
             var popup=PresentationSource.FromVisual(sizeMenu) as HwndSource;
             var subPopup=appearanceMenu.IsSubmenuOpen?PresentationSource.FromVisual((MenuItem)appearanceMenu.Items[0]) as HwndSource:null;
+            var alertPopup=alertsMenu.IsSubmenuOpen?PresentationSource.FromVisual((MenuItem)alertsMenu.Items[0]) as HwndSource:null;
             if((surface!=null && front==surface.Handle) || (popup!=null && front==popup.Handle) ||
-                (subPopup!=null && front==subPopup.Handle))front=host;
+                (subPopup!=null && front==subPopup.Handle) || (alertPopup!=null && front==alertPopup.Handle))front=host;
         }
         int pid;
         var target=SelectHost(front,out pid);
@@ -969,26 +1234,41 @@ internal sealed class Widget : Decorator, IDisposable {
         bool brokenSurface=surface==null || surface.IsDisposed || !IsWindow(surface.Handle) || GetParent(surface.Handle)!=target;
         bool refreshSurface=reattachNeeded && !pressed && !sizeMenu.IsOpen && quoteEditor==null && soundEditor==null;
         if(refreshSurface)reattachNeeded=false;
-        bool changed=target!=host || pid!=hostPid || brokenSurface || refreshSurface;
+        bool sameHost=target==host && pid==hostPid;
+        bool changed=!sameHost || brokenSurface || refreshSurface;
         if(changed){
+            string preservedModel=sameHost?currentModel:null;
             if(sizeMenu.IsOpen)sizeMenu.IsOpen=false;
             if(button.IsMouseCaptured)button.ReleaseMouseCapture();
             // The host can close between foreground discovery and child creation.
             try { Attach(target,pid); } catch(System.ComponentModel.Win32Exception) { return; }
+            if(preservedModel!=null){currentModel=preservedModel;media.Select(currentModel,pinnedName);}
         }
         bool wasShown=shown;
         Place(changed);
         if(shown){
+            UpdateBreathingVisual();
             UpdateVisibleBalance(!wasShown);
+            if(leader && !pressed && !sizeMenu.IsOpen && DateTime.UtcNow>=nextSayCheck){
+                nextSayCheck=DateTime.UtcNow.AddMilliseconds(500);
+                var say=TurnUsage.NextSay();
+                if(say!=null)SayFromAgent(say);
+            }
             var card=bubbleContent.Child as BalanceCard;
             if(card!=null)card.UpdateCountdowns(DateTimeOffset.UtcNow);
         }
-        if(target==front)CheckActivity();
+        if(target==front){
+            CheckActivity();
+        }else if(leader && (agentWorking || approvalPending) && alerts.ApprovalAlert && !checkingApproval && DateTime.UtcNow>=nextBgApprovalCheck){
+            nextBgApprovalCheck=DateTime.UtcNow.AddSeconds(2.5);
+            CheckBackgroundApproval(target);
+        }
     }
     void CloseForSession(){
         if(closedForSession)return;
         SaveLayout();
         closedForSession=true;
+        UpdateBreathingVisual();
         UnsubscribeEnvironmentEvents();
         tick.Stop();
         if(quoteEditor!=null)quoteEditor.Close();
@@ -998,6 +1278,7 @@ internal sealed class Widget : Decorator, IDisposable {
         pointerSounds.Cancel();
         audio.Dispose();
         Collapse();
+        modelEvents.Watch(IntPtr.Zero,null);
         if(surface!=null)surface.Dispose();
     }
     public void Dispose(){CloseForSession();balanceChanged.Dispose();if(leader) singleton.ReleaseMutex();singleton.Dispose();}

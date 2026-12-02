@@ -192,6 +192,9 @@ internal static class MediaAudit {
             media.Select(null);
             media.Select("good Medium");
             if(media.ClickSoundPath!=special)throw new Exception("model effort suffix blocks mascot selection");
+            media.Select(null);
+            media.Select("good XHigh");
+            if(media.ClickSoundPath!=special)throw new Exception("XHigh effort suffix must resolve mapped mascot");
             media.Select("partial");
             if(image.Source!=original || media.ClickSoundPath!=special)throw new Exception("invalid image erased valid sound");
         }finally{

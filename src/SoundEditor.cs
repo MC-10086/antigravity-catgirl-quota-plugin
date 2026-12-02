@@ -13,6 +13,7 @@ internal sealed class SoundEditor : EditorWindow {
     readonly StackPanel panel=new StackPanel{Margin=new Thickness(16)};
     readonly TextBlock status=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,12)};
     SoundClip press,release;
+    bool closed,committing;
     internal SoundEditor(CustomSounds settings,ResourceDictionary theme,bool dark):base(theme,dark){
         this.settings=settings;press=settings.Press;release=settings.Release;
         Title="自定义音效";Width=420;MinWidth=340;SizeToContent=SizeToContent.Height;
@@ -27,7 +28,7 @@ internal sealed class SoundEditor : EditorWindow {
         save.Click+=async(s,e)=>await Commit(true);
         reset.Click+=async(s,e)=>await Commit(false);
         panel.Children.Add(actions);Content=panel;
-        Closed+=(s,e)=>closing.Cancel();
+        Closed+=(s,e)=>{closed=true;closing.Cancel();if(!committing)closing.Dispose();};
     }
     Button MakeButton(string text,bool primary){
         var button=new Button{Content=text,Padding=new Thickness(12,5,12,5)};
@@ -62,14 +63,19 @@ internal sealed class SoundEditor : EditorWindow {
         return frame;
     }
     async Task Commit(bool enabled){
-        panel.IsEnabled=false;status.Text="正在保存音效…";
+        if(closed)return;
+        committing=true;panel.IsEnabled=false;status.Text="正在保存音效…";
         try{
             await settings.SaveAsync(enabled,press,release,closing.Token);
-            if(!closing.IsCancellationRequested)Close();
+            if(!closed && !closing.IsCancellationRequested)Close();
         }catch(Exception e){
-            if(!closing.IsCancellationRequested){
+            if(!closed && !closing.IsCancellationRequested){
                 status.Text="保存失败，请检查音频文件后重试。";status.ToolTip=e.Message;
             }
-        }finally{panel.IsEnabled=true;}
+        }finally{
+            committing=false;
+            panel.IsEnabled=true;
+            if(closed)closing.Dispose();
+        }
     }
 }

@@ -27,9 +27,27 @@ internal sealed class BalanceCard : StackPanel {
     static readonly Brush ApprovePillBg=BrushOf("#F2EBFF");
     static readonly Brush ApproveAccent=BrushOf("#8C5BFF");
     static readonly Brush ApproveText=BrushOf("#6938DB");
-    static readonly Brush UsagePillBg=BrushOf("#EBF3FF");
-    static readonly Brush UsagePillBorder=BrushOf("#7AB3FF");
+    static readonly Brush UsagePillBg=BrushOf("#EDF4FF");
+    static readonly Brush UsagePillBorder=BrushOf("#BFD8FF");
     static readonly Brush UsageDeltaInk=BrushOf("#1D5FD6");
+    static readonly Brush CoralSpendRing=BrushOf("#F05A66");
+    static readonly Brush CoralSpendLowRing=BrushOf("#FF8A93");
+    static readonly Brush CoralSpendInk=BrushOf("#D94150");
+    static readonly Brush HairlineInk=BrushOf("#E6ECF7");
+    static readonly Brush WarnText=BrushOf("#B86B00");
+    static readonly Brush RefillPillBg=BrushOf("#E7F8F0");
+    static readonly Brush RefillPillBorder=BrushOf("#5BC893");
+    static readonly Brush RefillText=BrushOf("#157A4F");
+    static readonly Brush GeminiSparkBrush=CreateGeminiGradient();
+
+    static Brush CreateGeminiGradient(){
+        var g=new LinearGradientBrush(
+            (Color)ColorConverter.ConvertFromString("#4285F4"),
+            (Color)ColorConverter.ConvertFromString("#8E63F3"),
+            new Point(0,0),new Point(1,1));
+        g.Freeze();
+        return g;
+    }
 
     sealed class Countdown {
         internal TextBlock Block;
@@ -69,17 +87,18 @@ internal sealed class BalanceCard : StackPanel {
     static Brush RingBrush(decimal fraction){return fraction<0.15m?LowRing:(fraction<0.40m?MidRing:HighRing);}
     static Brush ValueBrush(decimal? fraction){return !fraction.HasValue?TitleInk:(fraction.Value<0.15m?LowText:(fraction.Value<0.40m?MidText:HighText));}
 
-    void AddReset(Panel parent,DateTimeOffset reset,TextAlignment alignment,string prefix="",bool low=false){
-        double leftInset=alignment==TextAlignment.Left?6:2;
+    void AddReset(Panel parent,DateTimeOffset reset,TextAlignment alignment,string prefix="",bool low=false,double fontSize=11.5,double lineHeight=13.5,bool singleLine=false,double bottomMargin=1){
+        double leftInset=alignment==TextAlignment.Left?6:1;
         var caption=new TextBlock{
-            FontSize=11.5,
-            LineHeight=13.5,
+            FontSize=fontSize,
+            LineHeight=lineHeight,
             LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
             FontWeight=low?FontWeights.SemiBold:FontWeights.Normal,
             Foreground=Brushes.Black,
-            Margin=new Thickness(leftInset,0,2,1),
+            Margin=new Thickness(leftInset,0,1,bottomMargin),
             TextAlignment=alignment,
-            TextWrapping=TextWrapping.Wrap,
+            TextWrapping=singleLine?TextWrapping.NoWrap:TextWrapping.Wrap,
+            TextTrimming=singleLine?TextTrimming.CharacterEllipsis:TextTrimming.None,
             ToolTip=reset.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
         };
         countdowns.Add(new Countdown{Block=caption,Reset=reset,Prefix=prefix??""});
@@ -116,70 +135,286 @@ internal sealed class BalanceCard : StackPanel {
         return card;
     }
 
-    static Border BuildUsagePill(string label,string delta){
+    internal static BalanceCard BuildAgentMessage(string text){
+        var card=new BalanceCard();
+        var badgeRow=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
+        badgeRow.Children.Add(new Ellipse{Width=6,Height=6,Fill=UsageDeltaInk,Margin=new Thickness(0,0,5,0),VerticalAlignment=VerticalAlignment.Center});
+        badgeRow.Children.Add(new TextBlock{Text="搭档播报",FontSize=10.5,FontWeight=FontWeights.Bold,Foreground=UsageDeltaInk,VerticalAlignment=VerticalAlignment.Center});
+        card.Children.Add(new Border{
+            Background=UsagePillBg,BorderBrush=UsagePillBorder,BorderThickness=new Thickness(1),
+            CornerRadius=new CornerRadius(8),Padding=new Thickness(8,1.5,9,1.5),
+            HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,0,5),Child=badgeRow
+        });
+        card.Children.Add(new TextBlock{
+            Text=text??"",FontSize=13.5,FontWeight=FontWeights.SemiBold,Foreground=TitleInk,
+            TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,
+            LineHeight=18,LineStackingStrategy=LineStackingStrategy.BlockLineHeight
+        });
+        return card;
+    }
+
+    internal static BalanceCard BuildRefill(List<RefillEvent> events){
+        var card=new BalanceCard();
+        var badgeRow=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
+        badgeRow.Children.Add(new Ellipse{Width=6,Height=6,Fill=HighRing,Margin=new Thickness(0,0,5,0),VerticalAlignment=VerticalAlignment.Center});
+        badgeRow.Children.Add(new TextBlock{Text="满血复活",FontSize=10.5,FontWeight=FontWeights.Bold,Foreground=RefillText,VerticalAlignment=VerticalAlignment.Center});
+        card.Children.Add(new Border{
+            Background=RefillPillBg,BorderBrush=RefillPillBorder,BorderThickness=new Thickness(1),
+            CornerRadius=new CornerRadius(8),Padding=new Thickness(8,1.5,9,1.5),
+            HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,0,4),Child=badgeRow
+        });
+        card.Children.Add(new TextBlock{
+            Text="额度回满啦！",FontSize=16,FontWeight=FontWeights.Bold,Foreground=TitleInk,
+            TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,3)
+        });
+        string names=events!=null && events.Count>0
+            ?string.Join("、",events.Select(e=>e.Label).Distinct().ToArray())
+            :"套餐额度";
+        card.Children.Add(new TextBlock{
+            Text=names+"已恢复至 100%",FontSize=11.5,Foreground=RefillText,FontWeight=FontWeights.SemiBold,
+            TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap
+        });
+        return card;
+    }
+
+    static UIElement BuildSparkle(double size,Brush fill){
+        double c=size/2.0,r=size*0.48,k=0.24;
+        var g=new StreamGeometry();
+        using(var ctx=g.Open()){
+            ctx.BeginFigure(new Point(c,c-r),true,true);
+            ctx.QuadraticBezierTo(new Point(c+r*k,c-r*k),new Point(c+r,c),true,true);
+            ctx.QuadraticBezierTo(new Point(c+r*k,c+r*k),new Point(c,c+r),true,true);
+            ctx.QuadraticBezierTo(new Point(c-r*k,c+r*k),new Point(c-r,c),true,true);
+            ctx.QuadraticBezierTo(new Point(c-r*k,c-r*k),new Point(c,c-r),true,true);
+        }
+        g.Freeze();
+        return new Path{Data=g,Fill=fill,Width=size,Height=size,VerticalAlignment=VerticalAlignment.Center};
+    }
+
+    static bool TryParsePercentFraction(string text,out double fraction){
+        fraction=0;
+        if(string.IsNullOrWhiteSpace(text))return false;
+        string s=text.Trim();
+        if(s.StartsWith(TurnUsage.RemainingPrefix,StringComparison.Ordinal))
+            s=s.Substring(TurnUsage.RemainingPrefix.Length).Trim();
+        if(!s.EndsWith("%",StringComparison.Ordinal))return false;
+        s=s.Substring(0,s.Length-1).Trim();
+        bool less=s.StartsWith("<",StringComparison.Ordinal);
+        bool greater=s.StartsWith(">",StringComparison.Ordinal);
+        if(less || greater)s=s.Substring(1).Trim();
+        decimal pct;
+        if(!decimal.TryParse(s,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out pct))return false;
+        if(less)pct=Math.Max(0.005m,pct*0.5m);
+        else if(greater)pct=Math.Min(99.995m,pct);
+        fraction=Math.Max(0.0,Math.Min(1.0,(double)(pct/100m)));
+        return true;
+    }
+
+    static Path MakeArc(double size,double strokeWidth,double startFrac,double sweepFrac,Brush stroke,PenLineCap startCap,PenLineCap endCap){
+        double c=size/2.0;
+        double r=c-strokeWidth/2.0-0.3;
+        double s=Math.Max(0.0,Math.Min(1.0,startFrac));
+        double w=Math.Max(0.0,Math.Min(0.998,sweepFrac));
+        double a0=s*2.0*Math.PI;
+        double a1=(s+w)*2.0*Math.PI;
+        var g=new StreamGeometry();
+        using(var ctx=g.Open()){
+            ctx.BeginFigure(new Point(c+r*Math.Sin(a0),c-r*Math.Cos(a0)),false,false);
+            ctx.ArcTo(new Point(c+r*Math.Sin(a1),c-r*Math.Cos(a1)),new Size(r,r),0,w>0.5,SweepDirection.Clockwise,true,false);
+        }
+        g.Freeze();
+        return new Path{
+            Data=g,Stroke=stroke,StrokeThickness=strokeWidth,
+            StrokeStartLineCap=startCap,StrokeEndLineCap=endCap
+        };
+    }
+
+    static Grid BuildDualRing(double remFrac,double usedFrac,bool compact){
+        double sz=compact?16.5:18.0;
+        double strokeW=compact?2.6:2.8;
+        var grid=new Grid{Width=sz,Height=sz,VerticalAlignment=VerticalAlignment.Center};
+        grid.Children.Add(new Ellipse{Stroke=TrackInk,StrokeThickness=strokeW});
+        Brush remBrush=RingBrush((decimal)remFrac);
+        Brush spentBrush=remFrac<0.15?CoralSpendLowRing:CoralSpendRing;
+        double clampedRem=Math.Max(0.0,Math.Min(1.0,remFrac));
+        // Flat caps avoid inflating tiny arcs; keep a ~1px (~2.2%) minimum only so sub-1% spends stay visible.
+        double visualUsed=usedFrac>0?Math.Max(usedFrac,0.022):0.0;
+        if(clampedRem+visualUsed>0.995)clampedRem=Math.Max(0.0,0.995-visualUsed);
+        if(clampedRem>0.005){
+            grid.Children.Add(MakeArc(sz,strokeW,0.0,clampedRem,remBrush,PenLineCap.Flat,PenLineCap.Flat));
+        }
+        if(visualUsed>0.005){
+            grid.Children.Add(MakeArc(sz,strokeW,clampedRem,visualUsed,spentBrush,PenLineCap.Flat,PenLineCap.Flat));
+        }
+        return grid;
+    }
+
+    static string ShortUsageLabel(string label){
+        if(label=="五小时额度")return "五小时";
+        if(label=="每周额度")return "每周";
+        return label;
+    }
+
+    static UIElement BuildUsageHeader(string title,bool compact){
+        var header=new StackPanel{
+            Orientation=Orientation.Horizontal,
+            HorizontalAlignment=HorizontalAlignment.Center,
+            Margin=new Thickness(0,0,0,compact?3:5)
+        };
+        header.Children.Add(BuildSparkle(11.5,GeminiSparkBrush));
+        header.Children.Add(new TextBlock{
+            Text=title,FontSize=compact?12.5:13,FontWeight=FontWeights.Bold,
+            LineHeight=14.5,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
+            Foreground=TitleInk,Margin=new Thickness(4,0,0,0),VerticalAlignment=VerticalAlignment.Center
+        });
+        return header;
+    }
+
+    static Border BuildUsageRow(string label,string amount,string remainingText,bool compact){
+        string delta=amount.StartsWith("<",StringComparison.Ordinal)||amount.StartsWith("-",StringComparison.Ordinal)?amount:"-"+amount;
         var row=new DockPanel();
+        double remFrac,usedFrac=0;
+        bool hasRing=TryParsePercentFraction(remainingText,out remFrac) && TryParsePercentFraction(amount,out usedFrac);
+        if(hasRing){
+            var ring=BuildDualRing(remFrac,usedFrac,compact);
+            DockPanel.SetDock(ring,Dock.Right);
+            row.Children.Add(ring);
+        }
         var right=new TextBlock{
-            Text=delta,FontFamily=NumberFont,FontSize=13.5,FontWeight=FontWeights.Bold,
-            Foreground=UsageDeltaInk,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,0,0,0)
+            Text=delta,FontFamily=NumberFont,FontSize=compact?14:15.5,FontWeight=FontWeights.Bold,
+            LineHeight=compact?16.5:18.5,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
+            Foreground=CoralSpendInk,VerticalAlignment=VerticalAlignment.Center,
+            Margin=new Thickness(4,0,hasRing?5.5:0,0)
         };
         DockPanel.SetDock(right,Dock.Right);
         row.Children.Add(right);
         row.Children.Add(new TextBlock{
-            Text=label,FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=BodyInk,
+            Text=ShortUsageLabel(label),FontSize=compact?12.5:13.5,FontWeight=FontWeights.SemiBold,Foreground=BodyInk,
+            LineHeight=compact?16.5:18.5,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
             VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis
         });
         return new Border{
-            Background=UsagePillBg,BorderBrush=UsagePillBorder,BorderThickness=new Thickness(1),
-            CornerRadius=new CornerRadius(6),Padding=new Thickness(7,2,7,2),
-            Margin=new Thickness(2,1,2,1),Child=row
+            Background=Brushes.Transparent,BorderThickness=new Thickness(0),
+            Margin=new Thickness(7,0,7,0),Child=row
         };
     }
 
-    internal static BalanceCard ForNotice(string text){
-        if(text==null || !text.StartsWith("本轮消耗\n",StringComparison.Ordinal))return null;
+    static BalanceCard BuildStatusNotice(string[] lines,string sessionLine){
         var card=new BalanceCard();
-        var lines=text.Split('\n');
-        card.Children.Add(new TextBlock{
-            Text="本轮消耗",FontSize=11,FontWeight=FontWeights.Bold,Foreground=MutedInk,
-            TextAlignment=TextAlignment.Center,Margin=new Thickness(0,0,0,2)
+        if(!string.IsNullOrEmpty(sessionLine))card.ToolTip=sessionLine;
+        string primary=lines.FirstOrDefault(l=>!string.IsNullOrWhiteSpace(l) && !l.StartsWith("会话 ",StringComparison.Ordinal))??"";
+        string title="本轮结算";
+        Brush titleInk=TitleInk,sparkFill=GeminiSparkBrush;
+        string displayPrimary=primary;
+        if(primary.Contains("暂未观察到扣减")){
+            title="本轮无扣减";titleInk=RefillText;sparkFill=HighRing;
+            displayPrimary="本轮暂未观察到额度变动";
+        }else if(primary.Contains("并行")){
+            title="并行对话中";titleInk=WarnText;sparkFill=MidRing;
+            displayPrimary="多条对话并行\n无法单独计算本轮消耗";
+        }else if(primary.Contains("已刷新") || primary.Contains("分组有变化")){
+            title="窗口已刷新";titleInk=UsageDeltaInk;
+            displayPrimary="额度已刷新或分组变化\n无法计算本轮消耗";
+        }else if(primary.Contains("缺少可比较的余额")){
+            title="暂无对比基线";titleInk=UsageDeltaInk;
+            displayPrimary="缺少起始快照\n暂无法计算本轮消耗";
+        }
+        var header=new StackPanel{
+            Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,
+            Margin=new Thickness(0,0,0,4)
+        };
+        header.Children.Add(BuildSparkle(12,sparkFill));
+        header.Children.Add(new TextBlock{
+            Text=title,FontSize=13.5,FontWeight=FontWeights.Bold,Foreground=titleInk,
+            Margin=new Thickness(4,0,0,0),VerticalAlignment=VerticalAlignment.Center
         });
+        card.Children.Add(header);
+        card.Children.Add(new TextBlock{
+            Text=displayPrimary,FontSize=11.5,FontWeight=FontWeights.Normal,Foreground=BodyInk,
+            LineHeight=16,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
+            TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(6,0,6,0)
+        });
+        foreach(string line in lines.Skip(1)){
+            if(string.IsNullOrWhiteSpace(line) || line.StartsWith("会话 ",StringComparison.Ordinal))continue;
+            card.Children.Add(new TextBlock{
+                Text=line,FontSize=9.5,Foreground=WarnText,FontWeight=FontWeights.SemiBold,
+                LineHeight=12.5,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
+                TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(10,2.5,10,0)
+            });
+        }
+        return card;
+    }
+
+    internal static BalanceCard ForNotice(string text){
+        if(string.IsNullOrEmpty(text))return null;
+        var lines=text.Split('\n');
+        string sessionLine=lines.FirstOrDefault(l=>l.StartsWith("会话 ",StringComparison.Ordinal));
+        if(!text.StartsWith("本轮消耗\n",StringComparison.Ordinal)){
+            return sessionLine!=null?BuildStatusNotice(lines,sessionLine):null;
+        }
+        int entryCount=0;
         for(int i=1;i<lines.Length;i++){
             string line=lines[i];
+            if(line.IndexOf(" · ",StringComparison.Ordinal)>0 &&
+               !line.StartsWith(TurnUsage.ResetPrefix,StringComparison.Ordinal) &&
+               !line.StartsWith(TurnUsage.RemainingPrefix,StringComparison.Ordinal) &&
+               !line.StartsWith("会话 ",StringComparison.Ordinal))entryCount++;
+        }
+        bool compact=entryCount>1;
+        var card=new BalanceCard();
+        if(!string.IsNullOrEmpty(sessionLine))card.ToolTip=sessionLine;
+        card.Children.Add(BuildUsageHeader("本轮消耗",compact));
+        int renderedEntries=0;
+        for(int i=1;i<lines.Length;i++){
+            string line=lines[i];
+            if(line.StartsWith("会话 ",StringComparison.Ordinal))continue;
             int sep=line.IndexOf(" · ",StringComparison.Ordinal);
             if(sep>0 && !line.StartsWith(TurnUsage.ResetPrefix,StringComparison.Ordinal) &&
-               !line.StartsWith(TurnUsage.RemainingPrefix,StringComparison.Ordinal) &&
-               !line.StartsWith("会话 ",StringComparison.Ordinal)){
+               !line.StartsWith(TurnUsage.RemainingPrefix,StringComparison.Ordinal)){
+                renderedEntries++;
                 string label=line.Substring(0,sep);
                 string amount=line.Substring(sep+3);
-                string delta=amount.StartsWith("<",StringComparison.Ordinal)||amount.StartsWith("-",StringComparison.Ordinal)?amount:"-"+amount;
-                card.Children.Add(BuildUsagePill(label,delta));
                 string remainingText=null;
                 if(i+1<lines.Length && lines[i+1].StartsWith(TurnUsage.RemainingPrefix,StringComparison.Ordinal)){
                     remainingText=lines[++i];
                 }
+                card.Children.Add(BuildUsageRow(label,amount,remainingText,compact));
+                bool hasNextEntry=renderedEntries<entryCount;
+                double metaFont=compact?9.5:9.8;
+                double metaLine=compact?12.0:13.0;
+                double metaBottom=compact?(hasNextEntry?1.5:0.0):1.0;
                 DateTimeOffset reset;
                 if(i+1<lines.Length && lines[i+1].StartsWith(TurnUsage.ResetPrefix,StringComparison.Ordinal) &&
                    Quota.TryReset(lines[i+1].Substring(TurnUsage.ResetPrefix.Length),out reset)){
                     i++;
-                    card.AddReset(card,reset,TextAlignment.Center,remainingText!=null?remainingText+" · ":"");
+                    card.AddReset(card,reset,TextAlignment.Center,remainingText!=null?remainingText+" · ":"",false,metaFont,metaLine,true,metaBottom);
                 }else if(remainingText!=null){
                     card.Children.Add(new TextBlock{
-                        Text=remainingText,FontSize=10,Foreground=MutedInk,
-                        TextAlignment=TextAlignment.Center,Margin=new Thickness(2,0,2,2)
+                        Text=remainingText,FontSize=metaFont,LineHeight=metaLine,
+                        LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
+                        Foreground=Brushes.Black,
+                        TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.NoWrap,
+                        TextTrimming=TextTrimming.CharacterEllipsis,
+                        Margin=new Thickness(1,0.5,1,metaBottom)
                     });
+                }
+                if(compact && hasNextEntry){
+                    card.Children.Add(new Border{Height=0.8,Background=HairlineInk,Margin=new Thickness(16,0.5,16,2)});
                 }
                 continue;
             }
             DateTimeOffset standaloneReset;
             if(line.StartsWith(TurnUsage.ResetPrefix,StringComparison.Ordinal) &&
                Quota.TryReset(line.Substring(TurnUsage.ResetPrefix.Length),out standaloneReset)){
-                card.AddReset(card,standaloneReset,TextAlignment.Center);
+                card.AddReset(card,standaloneReset,TextAlignment.Center,"",false,compact?9.5:9.8,compact?12.0:13.0,true,0);
             }else if(!string.IsNullOrWhiteSpace(line)){
-                bool isSession=line.StartsWith("会话 ",StringComparison.Ordinal);
+                bool isPending=line.Contains("待结算");
                 card.Children.Add(new TextBlock{
                     Text=line,TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,
-                    FontSize=isSession?9.5:10.5,Foreground=isSession?MutedInk:BodyInk,
-                    Margin=new Thickness(2,isSession?1:1.5,2,0)
+                    FontSize=9.5,LineHeight=12,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
+                    Foreground=isPending?WarnText:MutedInk,
+                    FontWeight=isPending?FontWeights.SemiBold:FontWeights.Normal,
+                    Margin=new Thickness(6,1.5,6,0)
                 });
             }
         }

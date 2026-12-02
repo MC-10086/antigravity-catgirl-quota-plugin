@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Windows;
@@ -20,13 +23,116 @@ internal static class Program {
         var app=new Application();
         app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
         var widget=new Widget();
-        var input=new Thread(()=>Serve(app));
+        var input=new Thread(()=>Serve(app,widget));
         input.IsBackground=true; input.Start();
         app.Run();
         widget.Dispose();
         return 0;
     }
-    static void Serve(Application app) {
+    internal static object ListTools() {
+        return new {
+            tools=new object[] {
+                new {
+                    name="mascot_say",
+                    description="让桌面右下角的反重力猫猫弹出气泡说话，并可选择播轻提示音或弹出 Windows 右下角系统通知。适合在长任务完成、测试通过或卡住需要提醒用户时主动报喜/喊人。",
+                    inputSchema=new {
+                        type="object",
+                        properties=new {
+                            message=new { type="string", description="猫猫气泡要显示的一句简短提示（建议 60 字以内）。" },
+                            sound=new { type="boolean", description="是否同时播放轻提示音（默认 false）。" },
+                            toast=new { type="boolean", description="是否同时弹出 Windows 右下角系统通知（默认 false；适合用户可能切屏时）。" },
+                            durationSeconds=new { type="integer", description="气泡停留秒数（3 到 20，默认 6）。" }
+                        },
+                        required=new[] { "message" }
+                    }
+                },
+                new {
+                    name="get_quota_summary",
+                    description="读取当前登录 Antigravity 账户的套餐剩余额度（五小时额度、每周额度及各自重置倒计时与重置时间），便于在执行大任务前评估余额或提醒切换模型。",
+                    inputSchema=new {
+                        type="object",
+                        properties=new {}
+                    }
+                }
+            }
+        };
+    }
+    static bool ReadBool(IDictionary<string,object> args,string key) {
+        object raw=Quota.Get(args,key);
+        if(raw is bool)return (bool)raw;
+        return string.Equals(Convert.ToString(raw,CultureInfo.InvariantCulture),"true",StringComparison.OrdinalIgnoreCase);
+    }
+    static int ReadInt(IDictionary<string,object> args,string key,int fallback,int min,int max) {
+        int value;
+        if(!int.TryParse(Quota.Text(args,key),NumberStyles.Integer,CultureInfo.InvariantCulture,out value))return fallback;
+        return Math.Min(max,Math.Max(min,value));
+    }
+    internal static string FormatQuotaSummary(List<Quota.Group> groups,DateTimeOffset now) {
+        var sb=new StringBuilder();
+        foreach(var group in groups){
+            if(sb.Length>0)sb.AppendLine();
+            sb.AppendLine(string.IsNullOrWhiteSpace(group.Name)?"套餐额度":group.Name);
+            foreach(var item in group.Entries.Select(e=>new {Entry=e,Cycle=Quota.PeriodOf(e.Window,e.Label,e.Id)}).OrderBy(x=>x.Cycle)){
+                var e=item.Entry;
+                string label=item.Cycle==Quota.Period.FiveHours?"五小时额度":item.Cycle==Quota.Period.Weekly?"每周额度":e.Label;
+                sb.Append("- ").Append(label).Append(": ").Append(e.Value);
+                DateTimeOffset reset;
+                if(Quota.TryReset(e.RawReset,out reset)){
+                    sb.Append(" (").Append(BalanceCard.Remaining(reset-now))
+                      .Append(", 重置时间 ").Append(reset.ToLocalTime().ToString("yyyy-MM-dd HH:mm",CultureInfo.InvariantCulture)).Append(")");
+                }
+                sb.AppendLine();
+            }
+        }
+        return sb.ToString().TrimEnd();
+    }
+    internal static object HandleToolCall(IDictionary<string,object> callParams,Action<TurnUsage.SayRequest> onSay,
+        Func<Quota.Balance> readQuota,out int errorCode,out string errorMessage) {
+        errorCode=0;errorMessage=null;
+        string name=Quota.Text(callParams,"name");
+        if(string.IsNullOrWhiteSpace(name)){errorCode=-32602;errorMessage="Missing tool name";return null;}
+        var args=Quota.Get(callParams,"arguments") as IDictionary<string,object>;
+        if(name=="mascot_say"){
+            string message=((Quota.Get(args,"message") as string)??"").Trim();
+            if(message==""){
+                return new {content=new[]{new {type="text",text="message 不能为空。"}},isError=true};
+            }
+            if(message.Length>160)message=message.Substring(0,159)+"…";
+            var req=new TurnUsage.SayRequest{
+                Message=message,
+                Sound=ReadBool(args,"sound"),
+                Toast=ReadBool(args,"toast"),
+                DurationSeconds=ReadInt(args,"durationSeconds",6,3,20)
+            };
+            if(onSay!=null)onSay(req);
+            return new {content=new[]{new {type="text",text="已通知猫猫播报："+message}},isError=false};
+        }
+        if(name=="get_quota_summary"){
+            var balance=readQuota==null?new Quota.Balance{Error="额度服务暂不可用。"}:readQuota();
+            if(balance==null || balance.Error!=null || balance.Groups==null || balance.Groups.Count==0){
+                string err=balance!=null && !string.IsNullOrWhiteSpace(balance.Error)?balance.Error:"服务未返回可显示的套餐额度。";
+                return new {content=new[]{new {type="text",text=err}},isError=true};
+            }
+            string summary=FormatQuotaSummary(balance.Groups,DateTimeOffset.UtcNow);
+            return new {content=new[]{new {type="text",text=summary}},isError=false};
+        }
+        errorCode=-32602;errorMessage="Unknown tool: "+name;
+        return null;
+    }
+    static Quota.Balance ReadSessionBalance(Widget widget) {
+        var balance=new Quota.Balance();
+        try{
+            int session;
+            using(var self=Process.GetCurrentProcess())session=self.SessionId;
+            balance.Error=Quota.ReadForSession(session,8000,(json,serverPid)=>{
+                balance.Groups=Quota.Groups(json);
+                return balance.Groups.Count==0?"服务未返回可显示的套餐额度。":null;
+            });
+            if(balance.Error==null && balance.Groups!=null && widget!=null)widget.ObserveQuota(balance.Groups);
+        }catch(Exception){balance.Error="读取套餐额度失败。";}
+        return balance;
+    }
+    static void Serve(Application app,Widget widget) {
         var json=new JavaScriptSerializer();
         try {
             using(var reader=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8))
@@ -49,10 +155,16 @@ internal static class Program {
                             var options=req.ContainsKey("params") ? req["params"] as Dictionary<string,object>:null;
                             var v=options!=null && options.ContainsKey("protocolVersion")?Convert.ToString(options["protocolVersion"]):"";
                             if(v!="2024-11-05" && v!="2025-03-26" && v!="2025-06-18" && v!="2025-11-25") v="2025-11-25";
-                            result=new {protocolVersion=v,capabilities=new {tools=new {}},serverInfo=new {name="antigravity-catgirl-quota-plugin",version="0.4.1"}};
+                            result=new {protocolVersion=v,capabilities=new {tools=new {}},serverInfo=new {name="antigravity-catgirl-quota-plugin",version="0.5.0"}};
                             break;
                         case "ping": result=new {};break;
-                        case "tools/list": result=new {tools=new object[0]}; break;
+                        case "tools/list": result=ListTools(); break;
+                        case "tools/call":
+                            var callParams=req.ContainsKey("params")?req["params"] as Dictionary<string,object>:null;
+                            int code;string errMsg;
+                            result=HandleToolCall(callParams,widget.DeliverAgentSay,()=>ReadSessionBalance(widget),out code,out errMsg);
+                            if(code!=0){WriteError(writer,json,req["id"],code,errMsg);continue;}
+                            break;
                         default: WriteError(writer,json,req["id"],-32601,"Method not found");continue;
                     }
                     writer.WriteLine(json.Serialize(new {jsonrpc="2.0", id=req["id"],result=result}));

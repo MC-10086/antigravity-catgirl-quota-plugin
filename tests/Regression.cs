@@ -167,7 +167,7 @@ class Regression {
         }
     }
     static void TestLeftFlip(){
-        var widget=new Widget();
+        var widget=new Widget(null,Quota.Read);
         try{
             var layout=(Canvas)widget.Child;
             var button=(Button)layout.Children[0];
@@ -188,8 +188,8 @@ class Regression {
         }finally{widget.Dispose();}
     }
     static void TestBubble(bool reopen){
-        // Supply an incomplete quota read so the click sequence is deterministic.
-        var widget=new Widget();
+        // Supply an incomplete quota read and an isolated event handle so live host turns cannot flake this test.
+        var widget=new Widget(null,Quota.Read);
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var type=typeof(Widget);
         var read=new TaskCompletionSource<Quota.Balance>();
@@ -237,6 +237,7 @@ class Regression {
             p.StandardInput.WriteLine("[]");
             p.StandardInput.WriteLine(@"{""jsonrpc"":""2.0"",""method"":""notifications/initialized""}");
             p.StandardInput.WriteLine(@"{""jsonrpc"":""2.0"",""id"":47,""method"":""ping""}");
+            p.StandardInput.WriteLine(@"{""jsonrpc"":""2.0"",""id"":48,""method"":""tools/list""}");
             p.StandardInput.Close();
             Check(p.WaitForExit(8000) && p.ExitCode==0,"MCP exit");
             var j=new JavaScriptSerializer();
@@ -245,7 +246,12 @@ class Regression {
                 Check(Convert.ToInt32(((Dictionary<string,object>)error["error"])["code"])==code,"MCP error response");
             }
             var ping=j.Deserialize<Dictionary<string,object>>(p.StandardOutput.ReadLine());
-            Check(Convert.ToInt32(ping["id"])==47 && ping.ContainsKey("result") && p.StandardOutput.ReadLine()==null,"MCP recovery");
+            Check(Convert.ToInt32(ping["id"])==47 && ping.ContainsKey("result"),"MCP recovery");
+            var list=j.Deserialize<Dictionary<string,object>>(p.StandardOutput.ReadLine());
+            var tools=(System.Collections.ArrayList)((Dictionary<string,object>)list["result"])["tools"];
+            var toolNames=tools.Cast<Dictionary<string,object>>().Select(t=>(string)t["name"]).ToArray();
+            Check(Convert.ToInt32(list["id"])==48 && toolNames.Contains("mascot_say") && toolNames.Contains("get_quota_summary") &&
+                  p.StandardOutput.ReadLine()==null,"MCP tools/list exposes companion tools");
         }
     }
     static void TestApprovalControls(){
@@ -296,7 +302,7 @@ class Regression {
             Check(TurnUsage.Difference(new TurnUsage.Turn(),after).Contains("无法计算本轮消耗"),"missing baseline");
             Check(ApprovalPrompt.ActionKind("Allow once")==1 && ApprovalPrompt.ActionKind("允许一次")==1 &&
                 ApprovalPrompt.ActionKind("Reject")==-1 && ApprovalPrompt.ActionKind("Always allow in Settings")==0,"approval controls");
-            var widget=new Widget();
+            var widget=new Widget(null,Quota.Read);
             try{
                 var flags=BindingFlags.NonPublic|BindingFlags.Instance;
                 var method=typeof(Widget).GetMethod("ApprovalChanged",flags);
@@ -361,7 +367,7 @@ class Regression {
         type.GetField("dragging",flags).SetValue(widget,false);
     }
     static void TestStablePortrait(){
-        var widget=new Widget();
+        var widget=new Widget(null,Quota.Read);
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var type=typeof(Widget);
         var hostParams=new System.Windows.Interop.HwndSourceParameters("quota-buddy-offscreen-test");
@@ -545,13 +551,13 @@ class Regression {
                         Check(secondZoom.Value==135 && secondDock.IsLeft && secondFacing.ScaleX==-1 &&
                               Math.Abs(secondDock.Fraction-(180.0-8.0)/travel.Height)<0.001,"zoom, dock edge, fraction and left flip must restore across restarts");
                     }
-                    File.WriteAllText(layoutFile,"zoom=999\nedge=Bogus\nfraction=NaN");
+                    File.WriteAllText(layoutFile,"zoom=2147483647\nedge=Bogus\nfraction=NaN");
                     using(var corrupt=new Widget(null,w=>new Quota.Balance{Error="test"},pref)){
                         ((DispatcherTimer)type.GetField("tick",flags).GetValue(corrupt)).Stop();
                         type.GetMethod("LoadLayout",flags).Invoke(corrupt,null);
                         var z=(Slider)type.GetField("zoomSlider",flags).GetValue(corrupt);
                         var d=(EdgeDock)type.GetField("dock",flags).GetValue(corrupt);
-                        Check(z.Value==200 && !d.IsLeft,"out-of-range zoom clamps cleanly and invalid dock falls back to default");
+                        Check(z.Value==200 && !d.IsLeft,"extreme zoom clamps cleanly without int overflow and invalid dock falls back to default");
                     }
                 }finally{if(Directory.Exists(layoutDir))Directory.Delete(layoutDir,true);}
             }catch(Exception e){Console.Error.WriteLine("Portrait test: "+e.GetBaseException().Message);throw;}
@@ -614,6 +620,7 @@ class Regression {
         TestBubble(false);TestBubble(true);TestStablePortrait();TestMcp(args[0]);TestTurnEvents();TestApprovalControls();TurnAudit.Run();MediaAudit.Run();ApprovalAudit.Run();
         BubbleIdleAudit.Run();QuoteAudit.Run();SoundAudit.Run();
         BackgroundHostAudit.Run();
+        CompanionAudit.Run();
         TestQuotaPost(false);TestQuotaPost(true);
         Task.WaitAll(Task.Run(()=>TestSlowBody("200 OK")),Task.Run(()=>TestSlowBody("503 Service Unavailable")));
         Console.WriteLine("PASS approval controls, turn estimation and concurrency, native child and movement, press/rebound, zoom, dock/flip, quota, reopen, MCP and timeout");

@@ -2,7 +2,7 @@
 
 **Antigravity Catgirl Quota Plugin** · Windows x64
 
-一只住在 Google Antigravity 桌面窗口边缘的猫猫。点它就能在气泡中查看 Gemini 套餐的五小时和每周剩余额度，以及距离重置还有多久。它也会在需要你批准操作时提醒你。
+一只住在 Google Antigravity 桌面窗口边缘的猫猫。点它就能在气泡中查看 Gemini 套餐的五小时和每周剩余额度、单轮对话消耗以及重置倒计时；它也是你的工作搭档——AI 干活时轻轻呼吸陪伴，需要审批或额度满血回满时会在 Windows 右下角弹出原生通知，还支持 Agent 通过 MCP 主动让猫猫报喜或读取余额。
 
 ![Gemini 猫猫显示套餐额度、Carbon 猫猫说出语录；图中使用演示数据](docs/preview.png)
 
@@ -29,8 +29,8 @@ agy plugin list --json
 也可以下载 Release 中的 Windows x64 ZIP 和同名 `.sha256` 文件。用下面的命令计算 ZIP 的 SHA-256，与校验文件中的值比对，再解压到一个新文件夹并安装：
 
 ```powershell
-Get-FileHash .\antigravity-catgirl-quota-plugin-0.4.1-windows-x64.zip -Algorithm SHA256
-Expand-Archive .\antigravity-catgirl-quota-plugin-0.4.1-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
+Get-FileHash .\antigravity-catgirl-quota-plugin-0.5.0-windows-x64.zip -Algorithm SHA256
+Expand-Archive .\antigravity-catgirl-quota-plugin-0.5.0-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
 agy plugin install .\antigravity-catgirl-quota-plugin
 ```
 
@@ -44,16 +44,19 @@ agy plugin install .\antigravity-catgirl-quota-plugin
 | 手动收起额度后，1 秒内再点 | 随机说一句语录。点击猫猫可收起语录，空闲 5 秒也会自动收起。语录收起后，下次点击猫猫显示额度。语录按内容避重，右键可以添加或删除。 |
 | 拖动猫猫并松手 | 吸附到最近的窗口边缘，停在左侧时自动翻转，并自动记住停靠位置。 |
 | 右键 → 角色形象 | 跟随当前模型（切模型自动换装并轻弹跳），或固定为 Gemini、Hydrogen、Carbon、Argon（子菜单含迷你猫猫头像）。 |
-| 右键 → 自定义音效 | 分别为按下和松开选取 WAV、MP3 或 M4A。留空的一侧静音，也可以恢复默认的小黄鸭点按声。 |
+| 右键 → 自定义音效 | 分别为按下和松开选取 WAV、MP3 或 M4A。留空的一侧静音，也可以恢复默认的小黄鸭点按声；未引用的旧转码 WAV 会在加载或保存时自动清理。 |
+| 右键 → 提醒与联动 | 分别开关「额度回满弹窗提醒」「审批提示音与后台通知」「干活呼吸与状态角标」，并提供「测试右下角提醒」一键体验原生 Windows 通知。 |
 | 右键 → 缩放／关闭猫猫 | 缩放范围为 50%～200%，自动保存偏好。关闭只对本次运行生效，重启反重力后会再次显示。 |
 
-### 额度、提醒与本地数据
+### 额度、工作搭档联动与本地数据
 
-插件在本机通过回环连接向 Antigravity 桌面后台查询配额，复用当前登录会话。Gemini 气泡以矢量外框和弹入动效展示服务返回的额度周期与剩余时间。查询结果短时缓存，收到轮次结算信号后会刷新。地区、套餐和宿主版本都可能影响可用字段。
+插件在本机通过回环连接向 Antigravity 桌面后台查询配额，复用当前登录会话。Gemini 气泡以矢量外框和弹入动效展示服务返回的额度周期与剩余时间。查询结果短时缓存，收到轮次结算信号后会立即刷新。地区、套餐和宿主版本都可能影响可用字段。
 
-插件通过 Windows 辅助功能读取模型选择和审批控件（等待批准时弹出「等待确认」徽章气泡并轻弹跳提醒），通过 `PreInvocation` 和 `Stop` 钩子比较同一轮前后的余额，以高亮胶囊展示单轮扣减、当前剩余额度及重置倒计时。并行对话、额度重置或缺少起始数据时，猫猫会说明本轮用量无法单独计算。扣减反映账户余额变化，可能受其他设备或服务端延迟影响。
+- **单轮对话消耗（双色进度环）**：通过 `PreInvocation` 和 `Stop` 钩子（兼容 Antigravity 2.x 的 `transcript_full.jsonl` 与 proto3 零值省略）比较单轮前后的余额，以 Antigravity 原生无边框卡片、Gemini 四角星渐变标题与按真实比例绘制的双色圆环展示扣减值、剩余额度与重置倒计时（悬停显示会话 ID）。并行对话、额度刷新或缺少基线时会以专用状态卡说明，并结合当前 `language_server` PID 与活跃时间窗防止残留会话误报并行。
+- **工作搭档与 MCP 工具**：插件向 Antigravity 暴露 `mascot_say`（让猫猫弹出「搭档播报」气泡，可选播轻提示音或发 Windows 右下角通知）和 `get_quota_summary`（读取当前五小时与每周余量及重置时间）两个 MCP 工具。AI 干活期间猫猫会以低开销 8 FPS 轻呼吸并亮起三点状态角标，回合结束时轻弹跳；前台等待审批时播放轻提示音，切屏后台等待审批时弹出 Windows 右下角通知（点击返回主窗口）。
+- **额度满血回满提醒**：当五小时或每周额度低于 100% 时本地记录重置时间，即便窗口最小化也会在到达重置点后按退避间隔后台探测，恢复至 100% 时立即在右下角弹出 Windows 原生通知（前台同步弹出「满血复活」气泡）。
 
-挂件会自动监测并恢复长时间运行、休眠唤醒、锁屏解锁或显示器切换后的子窗口层级与输入状态。形象选择（`appearance.txt`）、缩放与停靠位置（`layout.txt`）、个人语录（`quotes.txt`）、导入的声音（`sounds\`）和临时轮次状态保存在 `%LOCALAPPDATA%\QuotaBuddy`。轮次记录使用会话标识和额度快照。账户授权字段仅用于本机的配额请求。
+挂件会自动监测并恢复长时间运行、休眠唤醒、锁屏解锁或显示器切换后的子窗口层级与输入状态，并通过立绘 `BitmapCache`、自适应空闲 UIA 退避与非阻塞 WinRT 通知保持低 CPU 与内存占用。形象选择（`appearance.txt`）、缩放与停靠位置（`layout.txt`）、提醒开关（`alerts.txt`）、回满监测状态（`refill-watch.txt`）、个人语录（`quotes.txt`）、导入的声音（`sounds\`）和临时轮次状态保存在 `%LOCALAPPDATA%\QuotaBuddy`。轮次记录使用会话标识和额度快照。账户授权字段仅用于本机的配额请求。
 
 ## 开发与发布
 
@@ -96,7 +99,7 @@ agy plugin validate --strict .
 
 图片和音效可分别配置。默认图片依次采用 `default.image`、`mascot.png`、内置角色。模型缺少某项素材时沿用对应的默认素材。连续点击时，每次新的左键按下都会打断上一次手势的音效并清空待播声音。按住不足 120 毫秒就松手且未拖动时播放 tapSound（默认是小黄鸭）。按住达到 120 毫秒或开始拖动时播放 pressSound，松开时播放 clickSound。未配置 tapSound 时沿用原来的两段播放方式。拖动也使用同一对按下和松开音效，右键仅打开菜单。旧配置若只有 clickSound，仍在单击完成时播放。更改配置后重新加载挂件。
 
-挂件订阅反重力模型按钮的 Windows 辅助功能名称变更通知，收到选中模型的新名称时立即更新角色。首次挂载、按钮重建或漏发通知时，复用前台审批检查（约每 1.5 秒）校准角色。Hydrogen、Carbon、Argon 各有对应形象。Carbon 使用黑发角色，Argon 使用紫色护目镜角色。两张原稿通过同名 .clip 轮廓显示人物，沿用点击时展开的气泡。切换到没有配置角色的模型时恢复默认角色。模型名称优先完整匹配，再尝试去掉末尾的推理强度（例如 Medium）。
+挂件订阅反重力模型按钮的 Windows 辅助功能名称变更通知，收到选中模型的新名称时立即更新角色。首次挂载、按钮重建或漏发通知时，复用前台审批检查（活跃时约每 1.5 秒、空闲时自动退避至 8 秒）校准角色。Hydrogen、Carbon、Argon 各有对应形象。Carbon 使用黑发角色，Argon 使用紫色护目镜角色。两张原稿通过同名 .clip 轮廓显示人物，沿用点击时展开的气泡。切换到没有配置角色的模型时恢复默认角色。模型名称优先完整匹配，再尝试去掉末尾的推理强度（例如 Medium、High、XHigh）。
 
 ## 官方资料
 

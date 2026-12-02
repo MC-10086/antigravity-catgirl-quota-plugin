@@ -29,6 +29,21 @@ internal sealed class CustomSounds {
         }catch(FileNotFoundException){Enabled=false;Press=null;Release=null;}
         catch(DirectoryNotFoundException){Enabled=false;Press=null;Release=null;}
         catch(IOException){}catch(UnauthorizedAccessException){}
+        CleanupOrphans();
+    }
+    void CleanupOrphans(){
+        if(folder==null || !Directory.Exists(folder))return;
+        try{
+            foreach(string file in Directory.EnumerateFiles(folder,"*.wav")){
+                string name=Path.GetFileName(file);
+                Guid id;
+                if(name.Length!=36 || !name.EndsWith(".wav",StringComparison.Ordinal) ||
+                    !Guid.TryParseExact(name.Substring(0,32),"N",out id))continue;
+                if(Press!=null && string.Equals(Press.Path,file,StringComparison.OrdinalIgnoreCase))continue;
+                if(Release!=null && string.Equals(Release.Path,file,StringComparison.OrdinalIgnoreCase))continue;
+                DeleteImported(file);
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}
     }
     SoundClip ReadSlot(string file,string name){
         Guid id;
@@ -61,6 +76,7 @@ internal sealed class CustomSounds {
             foreach(var old in new[]{oldPress,oldRelease}){
                 if(old!=null && !SameFile(old,down) && !SameFile(old,up))DeleteImported(old.Path);
             }
+            CleanupOrphans();
         }finally{
             DeleteImported(temp);
             foreach(var file in created)DeleteImported(file);

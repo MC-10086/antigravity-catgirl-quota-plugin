@@ -68,13 +68,20 @@ internal static class BackgroundHostAudit {
                 if((bool)typeof(Widget).GetField("pressed",flags).GetValue(widget) ||
                    (bool)typeof(Widget).GetField("dragging",flags).GetValue(widget))
                     throw new Exception("Stuck pressed state did not self-heal");
-                // Environment wake/unlock/display change must cleanly reattach the layered child surface.
+                // Environment wake/unlock/display change must cleanly reattach the layered child surface
+                // while preserving the active model skin on the same host.
+                widget.SetSelectedModel("Gemini 4 Argon High");
+                var portrait=(System.Windows.Controls.Image)((System.Windows.Controls.Button)((System.Windows.Controls.Canvas)widget.Child).Children[0]).Content;
+                var argonSource=portrait.Source;
                 typeof(Widget).GetField("reattachNeeded",flags).SetValue(widget,true);
                 widget.FollowWindow(GetDesktopWindow());
                 var refreshed=HwndSource.FromVisual(widget) as HwndSource;
                 if(refreshed==null || refreshed==child || !child.IsDisposed || !IsWindowVisible(refreshed.Handle) ||
                    GetParent(refreshed.Handle)!=host || GetWindow(refreshed.Handle,3)!=IntPtr.Zero)
                     throw new Exception("Environment recovery did not recreate a healthy topmost child");
+                if(!ReferenceEquals(portrait.Source,argonSource) ||
+                   !Equals(typeof(Widget).GetField("currentModel",flags).GetValue(widget),"Gemini 4 Argon High"))
+                    throw new Exception("Same-host environment reattach must preserve the current model skin");
                 child=refreshed;
                 ShowWindow(popup,4);widget.FollowWindow(popup);
                 if(IsWindowVisible(child.Handle))throw new Exception("Widget visible during host popup");

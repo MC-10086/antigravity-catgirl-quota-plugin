@@ -118,6 +118,7 @@ internal sealed class GestureOutput : IDisposable {
         if(device!=IntPtr.Zero){
             waveOutReset(device);Reap();waveOutClose(device);device=IntPtr.Zero;
         }
+        clips.Clear();
         completed.Dispose();
     }
 }

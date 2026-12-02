@@ -31,15 +31,13 @@ internal sealed class ModelSelectorEvents {
                     var button=sender as AutomationElement;
                     if(button==null)return;
                     try{
-                        var props=button.Cached;
+                        var props=button.Current;
                         if(props.ControlType==ControlType.Button && props.IsEnabled && !props.IsOffscreen)changed(name);
                     }catch(ElementNotAvailableException){}catch(InvalidOperationException){}catch(COMException){}
                 };
-                var cache=new CacheRequest();
-                cache.Add(AutomationElement.ControlTypeProperty);
-                cache.Add(AutomationElement.IsEnabledProperty);
-                cache.Add(AutomationElement.IsOffscreenProperty);
-                using(cache.Activate())Automation.AddAutomationPropertyChangedEventHandler(target,
+                // Avoid attaching a CacheRequest to a full-subtree NameProperty listener:
+                // otherwise UIA marshals 3 extra properties across COM for every unrelated DOM text change.
+                Automation.AddAutomationPropertyChangedEventHandler(target,
                     TreeScope.Descendants,listener,AutomationElement.NameProperty);
                 root=target;handler=listener;
             }catch(ElementNotAvailableException){}catch(InvalidOperationException){}catch(ArgumentException){}catch(COMException){}

@@ -8,6 +8,9 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 internal sealed class MascotMedia {
+    static readonly System.Text.RegularExpressions.Regex EffortSuffix=new System.Text.RegularExpressions.Regex(
+        "^(Low|Medium|High|XHigh|Minimal|Max)$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     public sealed class Profile {
         public string Image {get;set;}
         public string ClickSound {get;set;}
@@ -109,7 +112,7 @@ internal sealed class MascotMedia {
                 var source=decoder.Frames[0];source.Freeze();
                 string clip=Path.ChangeExtension(path,".clip");
                 image=File.Exists(clip)?(ImageSource)ClipSheet(source,clip):source;
-                if(imageOrder.Count==8)images.Remove(imageOrder.Dequeue());
+                if(imageOrder.Count==4)images.Remove(imageOrder.Dequeue());
                 imageOrder.Enqueue(path);images.Add(path,image);
                 return image;
             }
@@ -147,8 +150,7 @@ internal sealed class MascotMedia {
             string name=modelId.Trim();
             if(!models.TryGetValue(name,out profile)){
                 int last=name.LastIndexOf(' ');
-                if(last>0 && System.Text.RegularExpressions.Regex.IsMatch(name.Substring(last+1),
-                    "^(Low|Medium|High|Minimal|Max)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                if(last>0 && EffortSuffix.IsMatch(name.Substring(last+1)))
                     models.TryGetValue(name.Substring(0,last),out profile);
             }
         }
