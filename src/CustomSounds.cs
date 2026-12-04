@@ -21,15 +21,17 @@ internal sealed class CustomSounds {
     internal CustomSounds(string folder){this.folder=folder;}
     internal void Load(){
         if(folder==null)return;
+        bool safeToClean=false;
         try{
             var rows=File.ReadAllLines(Path.Combine(folder,"settings.txt"));
             Enabled=rows.Length==5 && rows[0]=="custom";
             Press=Enabled?ReadSlot(rows[1],rows[2]):null;
             Release=Enabled?ReadSlot(rows[3],rows[4]):null;
-        }catch(FileNotFoundException){Enabled=false;Press=null;Release=null;}
+            safeToClean=true;
+        }catch(FileNotFoundException){Enabled=false;Press=null;Release=null;safeToClean=true;}
         catch(DirectoryNotFoundException){Enabled=false;Press=null;Release=null;}
         catch(IOException){}catch(UnauthorizedAccessException){}
-        CleanupOrphans();
+        if(safeToClean)CleanupOrphans();
     }
     void CleanupOrphans(){
         if(folder==null || !Directory.Exists(folder))return;

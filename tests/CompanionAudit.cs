@@ -87,6 +87,13 @@ internal static class CompanionAudit {
         string ctrlXml=DesktopAlert.BuildToastXml("A\0B\u0007C","D\u001FE",null,true);
         Check(ctrlXml.Contains("<text>ABC</text>") && ctrlXml.Contains("<text>DE</text>"),
             "toast XML strips illegal XML control characters");
+        string surrogateXml=DesktopAlert.BuildToastXml("Hi\uD83D!\uFFFE","🎉\uDC00ok\uFFFF",null,true);
+        Check(surrogateXml.Contains("<text>Hi!</text>") && surrogateXml.Contains("<text>🎉ok</text>"),
+            "toast XML strips unpaired surrogates and non-characters while keeping valid emoji pairs");
+        var nearFull=BalanceCard.Build(MakeGroups(0.99999m,"",0.50m,""));
+        var nearFullRing=(Grid)((DockPanel)((StackPanel)nearFull.Children[1]).Children[0]).Children[0];
+        Check(nearFullRing.Children.Count==2 && nearFullRing.Children[1] is System.Windows.Shapes.Ellipse,
+            "near-100% quota ring renders crisp full Ellipse instead of degenerate ArcTo");
         string loudXml=DesktopAlert.BuildToastXml("标题","正文",null,false);
         Check(!loudXml.Contains("silent=\"true\""),"non-silent toast omits silent audio override");
         foreach(ChimeKind kind in new[]{ChimeKind.Approval,ChimeKind.Refill,ChimeKind.Mascot}){
@@ -226,6 +233,14 @@ internal static class CompanionAudit {
             req=>{throw new Exception("should not fire");},null,out code,out err)));
         Check(code==0 && Equals(nonStringSay["isError"],true),"non-string mascot_say message must return tool error");
 
+        TurnUsage.SayRequest emojiTrunc=null;
+        Program.HandleToolCall(
+            new Dictionary<string,object>{{"name","mascot_say"},{"arguments",new Dictionary<string,object>{{"message",new string('a',158)+"\uD83C\uDF89tail"}}}},
+            req=>{emojiTrunc=req;},null,out code,out err);
+        Check(code==0 && emojiTrunc!=null && emojiTrunc.Message.Length==159 && emojiTrunc.Message.EndsWith("…") &&
+              !char.IsHighSurrogate(emojiTrunc.Message[157]),
+            "mascot_say 160-char truncation never splits a UTF-16 emoji surrogate pair");
+
         var reset=DateTimeOffset.UtcNow.AddHours(3);
         var quotaRes=ser.Deserialize<Dictionary<string,object>>(ser.Serialize(Program.HandleToolCall(
             new Dictionary<string,object>{{"name","get_quota_summary"}},
@@ -285,6 +300,22 @@ internal static class CompanionAudit {
                 widget.SetAgentWorking(false);
                 Check(badge.Visibility==Visibility.Collapsed && breath.ScaleX==1.0 && breath.ScaleY==1.0,
                     "working badge hides and breathing transform resets when idle");
+
+                // 1b. Closing host surface while agent is working stops breathing animations (no CPU leak).
+                var hostParams=new System.Windows.Interop.HwndSourceParameters("qb-breath-dispose-test");
+                hostParams.SetPosition(-8000,-8000);hostParams.SetSize(400,300);
+                hostParams.WindowStyle=unchecked((int)0x90000000);
+                using(var tempHost=new System.Windows.Interop.HwndSource(hostParams)){
+                    widget.Attach(tempHost.Handle);
+                    type.GetField("shown",Private).SetValue(widget,true);
+                    widget.SetAgentWorking(true);
+                    Check((bool)type.GetField("breathingActive",Private).GetValue(widget) && badge.Visibility==Visibility.Visible,
+                        "breathing active on attached host");
+                }
+                Check(!(bool)type.GetField("breathingActive",Private).GetValue(widget) && badge.Visibility==Visibility.Collapsed,
+                    "disposing host surface stops breathing timelines cleanly");
+                widget.SetAgentWorking(false);
+                type.GetField("shown",Private).SetValue(widget,true);
 
                 // 2. mascot_say updates bubble card, plays chime, and optionally toasts.
                 var content=(Viewbox)type.GetField("bubbleContent",Private).GetValue(widget);

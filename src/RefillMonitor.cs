@@ -17,7 +17,7 @@ internal sealed class RefillMonitor {
     static readonly int[] ProbeBackoffSeconds=new[]{8,30,60,120,300,600};
 
     public sealed class TrackedBucket {
-        public string Key,Id,Window,Label,ResetUtc,LastNotifiedReset;
+        public string Key,Id,Window,GroupName,Label,ResetUtc,LastNotifiedReset;
         public bool Depleted;
         public decimal LastFraction;
         public int PeriodCode;
@@ -29,31 +29,33 @@ internal sealed class RefillMonitor {
     readonly object sync=new object();
     readonly Dictionary<string,TrackedBucket> buckets=new Dictionary<string,TrackedBucket>(StringComparer.OrdinalIgnoreCase);
     bool loaded;
-    DateTimeOffset? cachedNextProbe;
+    DateTimeOffset? cachedNextProbeGemini;
+    DateTimeOffset? cachedNextProbeAll;
 
     internal RefillMonitor(string statePath=null){
         this.statePath=statePath;
     }
 
+    static bool IsThirdParty(TrackedBucket item){
+        return item!=null && Quota.IsThirdPartyBucket(item.GroupName,item.Id,item.Label);
+    }
+
     void RefreshNextProbeLocked(){
-        DateTimeOffset? earliest=null;
+        DateTimeOffset? earliestAll=null;
+        DateTimeOffset? earliestGemini=null;
         foreach(var item in buckets.Values){
             DateTimeOffset due;
             if(!item.Depleted || string.IsNullOrEmpty(item.NextProbeUtc) || !Quota.TryReset(item.NextProbeUtc,out due))continue;
-            if(!earliest.HasValue || due<earliest.Value)earliest=due;
+            if(!earliestAll.HasValue || due<earliestAll.Value)earliestAll=due;
+            if(!IsThirdParty(item) && (!earliestGemini.HasValue || due<earliestGemini.Value))earliestGemini=due;
         }
-        cachedNextProbe=earliest;
+        cachedNextProbeAll=earliestAll;
+        cachedNextProbeGemini=earliestGemini;
     }
 
     static string KeyOf(Quota.Entry entry){
         string id=string.IsNullOrEmpty(entry.Id)?entry.Label:entry.Id;
         return (id??"")+"|"+(entry.Window??"");
-    }
-
-    static string FriendlyLabel(Quota.Period period,string fallback){
-        if(period==Quota.Period.FiveHours)return "五小时额度";
-        if(period==Quota.Period.Weekly)return "每周额度";
-        return string.IsNullOrWhiteSpace(fallback)?"套餐额度":fallback;
     }
 
     void EnsureLoaded(){
@@ -98,7 +100,7 @@ internal sealed class RefillMonitor {
                     string key=KeyOf(entry);
                     if(key=="|")continue;
                     var period=Quota.PeriodOf(entry.Window,entry.Label,entry.Id);
-                    string label=FriendlyLabel(period,entry.Label);
+                    string label=Quota.FriendlyBucketLabel(period,entry.GroupName,entry.Id,entry.Label);
                     DateTimeOffset parsedReset;
                     bool hasReset=Quota.TryReset(entry.RawReset,out parsedReset);
                     string resetIso=hasReset?parsedReset.ToUniversalTime().ToString("o",CultureInfo.InvariantCulture):"";
@@ -110,6 +112,7 @@ internal sealed class RefillMonitor {
                     }
                     state.Id=entry.Id??"";
                     state.Window=entry.Window??"";
+                    state.GroupName=entry.GroupName??"";
                     state.Label=label;
                     state.PeriodCode=(int)period;
                     if(fraction<FullThreshold){
@@ -163,18 +166,20 @@ internal sealed class RefillMonitor {
         return events.OrderBy(e=>e.Period).ToList();
     }
 
-    internal bool ShouldProbe(DateTimeOffset now){
+    internal bool ShouldProbe(DateTimeOffset now,bool includeAllModels=true){
         lock(sync){
             EnsureLoaded();
-            return cachedNextProbe.HasValue && now>=cachedNextProbe.Value;
+            var next=includeAllModels?cachedNextProbeAll:cachedNextProbeGemini;
+            return next.HasValue && now>=next.Value;
         }
     }
 
-    internal void MarkProbeStarted(DateTimeOffset now){
+    internal void MarkProbeStarted(DateTimeOffset now,bool includeAllModels=true){
         lock(sync){
             EnsureLoaded();
             bool dirty=false;
             foreach(var item in buckets.Values){
+                if(!includeAllModels && IsThirdParty(item))continue;
                 DateTimeOffset due;
                 if(!item.Depleted || string.IsNullOrEmpty(item.NextProbeUtc) ||
                    !Quota.TryReset(item.NextProbeUtc,out due) || now<due)continue;

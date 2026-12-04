@@ -252,6 +252,8 @@ internal sealed class BalanceCard : StackPanel {
     static string ShortUsageLabel(string label){
         if(label=="五小时额度")return "五小时";
         if(label=="每周额度")return "每周";
+        if(label=="Claude/GPT 五小时")return "Claude/GPT 5h";
+        if(label=="Claude/GPT 每周")return "Claude/GPT 周";
         return label;
     }
 
@@ -426,7 +428,7 @@ internal sealed class BalanceCard : StackPanel {
         var ring=new Grid{Width=17,Height=17,Margin=new Thickness(5,0,0,0),VerticalAlignment=VerticalAlignment.Center};
         ring.Children.Add(new Ellipse{Stroke=TrackInk,StrokeThickness=2.5});
         var color=RingBrush(fraction);
-        if(fraction>=1m){
+        if(fraction>=RefillMonitor.FullThreshold){
             ring.Children.Add(new Ellipse{Stroke=color,StrokeThickness=2.5});
         }else if(fraction>0m){
             double angle=(double)fraction*2*Math.PI,r=7.0;
@@ -446,13 +448,15 @@ internal sealed class BalanceCard : StackPanel {
 
     internal static BalanceCard Build(List<Quota.Group> groups){
         var list=new BalanceCard();
-        foreach(var group in groups){
+        bool multi=groups.Count>1;
+        for(int gi=0;gi<groups.Count;gi++){
+            var group=groups[gi];
             list.Children.Add(new TextBlock{
                 Text=string.IsNullOrWhiteSpace(group.Name)?"套餐额度":group.Name,
-                FontFamily=NumberFont,FontWeight=FontWeights.Bold,FontSize=15.5,
-                LineHeight=17.5,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
+                FontFamily=NumberFont,FontWeight=FontWeights.Bold,FontSize=multi?13.5:15.5,
+                LineHeight=multi?15.5:17.5,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
                 Foreground=TitleInk,TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center,
-                Margin=new Thickness(0,0,0,1)
+                Margin=new Thickness(0,gi>0?4:0,0,1)
             });
             var rows=new StackPanel();
             foreach(var item in group.Entries.Select(e=>new {Entry=e, Cycle=Quota.PeriodOf(e.Window,e.Label,e.Id)}).OrderBy(x=>x.Cycle)){
@@ -465,8 +469,8 @@ internal sealed class BalanceCard : StackPanel {
                     row.Children.Add(ring);
                 }
                 var valueText=new TextBlock{
-                    Text=entry.Value,FontFamily=NumberFont,FontSize=low?14:15,FontWeight=FontWeights.Bold,
-                    LineHeight=17,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
+                    Text=entry.Value,FontFamily=NumberFont,FontSize=multi?(low?13:13.5):(low?14:15),FontWeight=FontWeights.Bold,
+                    LineHeight=multi?15.5:17,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
                     Foreground=ValueBrush(entry.Fraction),VerticalAlignment=VerticalAlignment.Center
                 };
                 UIElement valueElement;
@@ -484,13 +488,14 @@ internal sealed class BalanceCard : StackPanel {
                 row.Children.Add(valueElement);
                 string label=item.Cycle==Quota.Period.FiveHours?"五小时剩余":item.Cycle==Quota.Period.Weekly?"每周剩余":entry.Label;
                 row.Children.Add(new TextBlock{
-                    Text=label,FontSize=13.5,FontWeight=FontWeights.SemiBold,Foreground=BodyInk,
-                    LineHeight=17,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
+                    Text=label,FontSize=multi?12.5:13.5,FontWeight=FontWeights.SemiBold,Foreground=BodyInk,
+                    LineHeight=multi?15.5:17,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
                     TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center
                 });
                 rows.Children.Add(row);
                 DateTimeOffset reset;
-                if(Quota.TryReset(entry.RawReset,out reset))list.AddReset(rows,reset,TextAlignment.Left,"",low);
+                if(Quota.TryReset(entry.RawReset,out reset))
+                    list.AddReset(rows,reset,TextAlignment.Left,"",low,multi?10.5:11.5,multi?12.5:13.5,multi,multi?0.5:1);
             }
             list.Children.Add(rows);
         }

@@ -1,34 +1,30 @@
-# 反重力猫猫插件 v0.5.0
+# 反重力猫猫插件 v0.6.0
 
-Windows x64 版。点击窗口边缘的猫猫可查看 Gemini 配额、单轮消耗和重置时间；支持 AI 工作搭档联动（MCP 播报与余额读取、干活呼吸陪伴、后台审批与额度满血回满 Windows 右下角原生弹窗），右键可管理角色、语录、缩放、提醒联动与按下／松开音效。
+Windows x64 版。点击窗口边缘的猫猫可查看多模型套餐配额、单轮消耗和重置时间，右键可打开「用量账本与趋势」查看近 7 天消耗趋势与模型耗额排行；拖动换边支持二维竖轴纸片翻转动效，并集成 AI 工作搭档联动与额度满血回满提醒。
 
 ## 本版改动
 
-- **新增工作搭档联动（MCP 工具 + 陪伴动效 + 后台审批通知）**：
-  - 向 Antigravity 暴露 `mascot_say`（主动冒泡播报、轻提示音、可选右下角 Windows 通知，支持跨进程中继到挂件）与 `get_quota_summary`（读取五小时与每周剩余额度及重置时间）两个 MCP 工具。
-  - AI 干活期间猫猫自动轻呼吸并亮起三点状态角标，回合结束时轻弹跳提示。
-  - 等待审批时：前台播放内置柔和提示音，切屏后台时在右下角弹出 Windows 10/11 原生通知（点击即可切回 Antigravity 主窗口）。
-  - 右键菜单新增「提醒与联动」子菜单（可分别开关回满弹窗、审批通知、干活呼吸，并支持「测试右下角提醒」），设置保存在 `%LOCALAPPDATA%\QuotaBuddy\alerts.txt`。
-- **新增额度满血回满右下角 Windows 弹窗**：
-  - 本地持久化记录未满额度窗口（`%LOCALAPPDATA%\QuotaBuddy\refill-watch.txt`），窗口最小化或切屏时也会在到达重置时间后按退避间隔（8s/30s/60s/120s/300s/600s）后台低频探测。
-  - 五小时或每周额度恢复 100% 时立即在右下角弹出 Windows 原生通知（前台同步弹出「满血复活」庆祝气泡），同时修复退避耗尽误重启与无 `resetTime` 桶被永久去重的问题。
-- **重做单轮对话消耗气泡视觉（无边框双色圆环风格）**：
-  - 改为贴合 Antigravity 原生美术风格的无边框布局（1:1 渲染不缩放）、Gemini 渐变四角星标题、发丝级分割线与温暖珊瑚红扣减数字，会话 ID 移至悬停 `ToolTip`。
-  - 圆环升级为平口端点的按比例双色进度环（剩余额度绿/黄/红 + 本轮扣减珊瑚红，极小扣减仅保留约 1px 可见下限，不再虚胖）。
-  - 「本轮无扣减」「并行对话中」「窗口已刷新」「暂无对比基线」四类状态同步升级为原生风格状态卡。
-- **修复单轮消耗与并发判定 BUG**：
-  - 兼容 Antigravity 2.x 钩子负载（`transcript_full.jsonl`、proto3 零值字段省略与 `artifactDirectoryPath` 兜底），修复新版本下无法记录单轮消耗的问题。
-  - 修复单对话误报「同时开启多个对话并行」的两类根因：一是后台任务/命令完成后 Antigravity 2.x 唤醒同一对话触发新 `PreInvocation` 时误被 `selfWaiting` 判为并行（现无缝延续原始基线累计结算）；二是回退对话残留 `.turn` 长期污染后续轮次（记录 `language_server` PID、将并行活跃窗收紧为 5 分钟、标记共享时保留对端原始时间戳，且不再误续命已关闭的 `.turn` 文件）。
-- **深度性能优化与全量代码审计修复**：
-  - 根治重启插件后 UI 线程高频扫盘抛异常导致的 ~25% CPU 卡顿（直接定位存活 `language_server` 进程 + 活跃轮次检测异步化 + 15 秒 PID 缓存）。
-  - 为立绘启用 `BitmapCache(2.0)` 并将呼吸与角标动画对齐降至 8 FPS，大幅降低分层窗口 `UpdateLayeredWindow` 内核态 CPU 占用；移除 `ModelSelectorEvents` 全局 `NameProperty` 监听的 `CacheRequest`，消除流式输出期间的跨进程 COM 属性拉取风暴。
-  - 实现空闲时 UIA 轮询自适应退避（1.5s → 8s）、非宿主 Chromium 进程 PID 5 秒缓存、WinRT Toast 线程池异步化、`NextSay` 零分配空轮询、启动菜单图标 `DecodePixelWidth=128` 减内存（私有内存降低约 18–20 MB），并新增 `CustomSounds` 孤立转码 WAV 自动清理与 `XHigh` 推理挡位后缀识别。
+- **新增配额消耗账本与近 7 天趋势（`UsageHistory` + `UsageWindow`）**：
+  - 每轮对话结算自动以 JSONL 写入 `%LOCALAPPDATA%\QuotaBuddy\history.jsonl`，结合 transcript 尾窗（64 KB）解析真实模型名（排除工具输出内的转义 JSON），并按 60 天 / 1500 条 / 384 KB 低水位自动压缩，防止文件无限膨胀或频繁重写。
+  - 右键菜单新增「用量账本与趋势」窗口：提供**今日 / 近 7 天 / 全部**三档统计 KPI、**近 7 天消耗趋势柱状图**（默认按「每周额度」展示，支持卡片右上角一键切换「五小时」额度，整列悬停显示双维度明细）、**模型耗额排行**与**近期每轮明细**，结算后自动实时刷新，完整跟随深浅主题与高对比度模式。
+- **新增「显示全部模型额度」多模型分组开关**：
+  - 右键菜单新增可勾选的「显示全部模型额度」（持久化于 `alerts.txt` 的 `showAllModels`），支持按需展开或隐藏 Claude / GPT 等第三方模型额度。
+  - 统一联动气泡余量卡片、单轮消耗扣减、回满监测后台探测（关闭时完整跳过所有第三方周期桶）以及 MCP 工具 `get_quota_summary`（新增可选 `includeAllModels` 参数）。
+- **新增左右边缘停靠「二维纸片翻转」动效**：
+  - 猫猫在右侧 / 顶底边与左侧边缘之间切换停靠时，通过冻结的 WPF 关键帧动画（280ms、`cos(θ)` 二次缓入缓出、`FillBehavior.Stop`）绕竖直中轴平滑翻面，支持中途反向折返无缝衔接，动画结束即释放时钟零常驻开销。
+- **修复单轮对话消耗多次弹窗 BUG**：
+  - 当一轮对话触发后台任务暂停（`Stop(fullyIdle=false)`）时不再提前弹出中间消耗气泡，保留初始快照并在整轮真正完成（`fullyIdle=true`）时严格只弹出一次最终结算并清理同会话残留旧通知；切屏恢复未读消耗气泡时也不再重复播放弹入动画。
+- **全量代码审计与稳定性加固**：
+  - 修复 `CustomSounds.Load()` 在 `settings.txt` 遇瞬时读锁异常时误触发孤立 WAV 清理的风险。
+  - 修复宿主窗口直接关闭时 `surface.Disposed` 未停止干活呼吸常驻动画的 CPU 泄漏问题。
+  - 拆分 `DesktopAlert` 提示音缓存锁与播放锁，消除连续提醒对 WPF UI 线程的阻塞；修复 `mascot_say` 160 字截断劈开 UTF-16 Emoji 代理对及非法 XML 字符导致 Toast 静默丢失的问题。
+  - 修复 `InvalidateSettledBalance` 消费信号后账本偶发漏刷、近 100% 余额环 `ArcTo` 退化、仅 3P 消耗时显示 `Gemini -0%`、账本跨午夜刷新以及 `.notice` / `.say` 并发竞争单文件中断遍历等问题。
 
 ## 下载与安装
 
 下载本版的两个附件：
 
-- `antigravity-catgirl-quota-plugin-0.5.0-windows-x64.zip` 包含运行程序、钩子、素材和 README。
-- `antigravity-catgirl-quota-plugin-0.5.0-windows-x64.zip.sha256` 用于校验下载内容。
+- `antigravity-catgirl-quota-plugin-0.6.0-windows-x64.zip` 包含运行程序、钩子、素材和 README。
+- `antigravity-catgirl-quota-plugin-0.6.0-windows-x64.zip.sha256` 用于校验下载内容。
 
 将 ZIP 解压到新建的 `antigravity-catgirl-quota-plugin` 目录，然后运行 `agy plugin install .\antigravity-catgirl-quota-plugin`。若使用 GitHub 仓库地址，也可直接运行 `agy plugin install <本仓库的 HTTPS 地址>`。重启 Antigravity 桌面应用后生效。

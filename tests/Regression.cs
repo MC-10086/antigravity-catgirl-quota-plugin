@@ -295,7 +295,7 @@ class Regression {
             TurnUsage.Record(folder,one,true,true,read);
             TurnUsage.Record(folder,two,true,true,read);
             var notes=Directory.GetFiles(folder,"*.notice").Select(File.ReadAllText).ToArray();
-            Check(notes.Count(x=>x.Contains("并行"))==3 && notes.Count(x=>x.Contains("待结算"))==1,"overlapping conversations and background stop");
+            Check(notes.Length==2 && notes.Count(x=>x.Contains("并行"))==2 && !notes.Any(x=>x.Contains("待结算")),"overlapping conversations emit one final notice each");
             var sample=read();var after=read();
             after.Buckets[0].Reset="changed";
             Check(TurnUsage.Difference(new TurnUsage.Turn{Before=sample},after).Contains("刷新"),"do not charge across reset");
@@ -346,7 +346,7 @@ class Regression {
         var size=button.RenderSize;
         var bottom=new System.Windows.Point(portrait.ActualWidth/2,portrait.ActualHeight);
         foreach(var edge in new[]{travel.TopLeft,travel.BottomRight}){
-            widget.SnapToEdge(edge,travel);
+            widget.SnapToEdge(edge,travel,false);
             var rest=portrait.TransformToAncestor(button);
             var head=rest.Transform(new System.Windows.Point());
             var foot=rest.Transform(bottom);
@@ -365,6 +365,48 @@ class Regression {
         type.GetMethod("UpdateDrag",flags).Invoke(widget,new object[]{travel.BottomRight,travel});
         Check(scale.Value.IsIdentity,"drag cancels press animation");
         type.GetField("dragging",flags).SetValue(widget,false);
+    }
+    static void TestPaperFlip(Widget widget,Button button){
+        var flags=BindingFlags.NonPublic|BindingFlags.Instance;
+        var type=typeof(Widget);
+        var portrait=(Image)button.Content;
+        var transforms=(System.Windows.Media.TransformGroup)portrait.RenderTransform;
+        var facing=(System.Windows.Media.ScaleTransform)transforms.Children[0];
+        var travel=new System.Windows.Rect(8,8,640,440);
+        var bottom=new System.Windows.Point(portrait.ActualWidth/2,portrait.ActualHeight);
+        widget.SnapToEdge(travel.BottomRight,travel,false);
+        var foot=portrait.TransformToAncestor(button).Transform(bottom);
+        // Right -> Left triggers 2D vertical paper-turn flip (+1 -> 0 -> -1) around bottom-center axis.
+        widget.SnapToEdge(travel.TopLeft,travel);
+        PumpFor(130);
+        double midLeft=facing.ScaleX;
+        Check(Math.Abs(midLeft)<0.92 && facing.ScaleY==1,"right-to-left flip actively rotates portrait via ScaleX");
+        Check((portrait.TransformToAncestor(button).Transform(bottom)-foot).Length<.001,"paper flip stays anchored on vertical center axis");
+        PumpFor(260);
+        Check(facing.ScaleX==-1 && facing.ScaleY==1,"right-to-left flip settles cleanly at ScaleX=-1");
+        // Staying on left edge does not replay the flip.
+        widget.SnapToEdge(travel.BottomLeft,travel);
+        PumpFor(130);
+        Check(facing.ScaleX==-1,"same-side edge move does not replay flip");
+        // Left -> Right flips smoothly back (-1 -> 0 -> +1).
+        widget.SnapToEdge(travel.BottomRight,travel);
+        PumpFor(130);
+        Check(Math.Abs(facing.ScaleX)<0.92 && facing.ScaleY==1,"left-to-right flip actively rotates portrait via ScaleX");
+        PumpFor(260);
+        Check(facing.ScaleX==1 && facing.ScaleY==1,"left-to-right flip settles cleanly at ScaleX=+1");
+        // Rapid reversal mid-flip cleanly turns back and settles at +1.
+        widget.SnapToEdge(travel.TopLeft,travel);
+        PumpFor(110);
+        widget.SnapToEdge(travel.BottomRight,travel);
+        PumpFor(320);
+        Check(facing.ScaleX==1 && facing.ScaleY==1,"mid-flip reversal settles cleanly on final edge");
+        // HideChild mid-flip cancels animation and rests cleanly at target facing.
+        widget.SnapToEdge(travel.TopLeft,travel);
+        PumpFor(90);
+        type.GetMethod("HideChild",flags).Invoke(widget,null);
+        Check(facing.ScaleX==-1 && facing.ScaleY==1,"hiding child cancels flip animation cleanly");
+        type.GetMethod("Place",flags).Invoke(widget,new object[]{true});
+        widget.SnapToEdge(travel.BottomRight,travel,false);
     }
     static void TestStablePortrait(){
         var widget=new Widget(null,Quota.Read);
@@ -402,7 +444,7 @@ class Regression {
                 Check(SetWindowPos(host.Handle,IntPtr.Zero,-7877,-7921,0,0,0x15),"move parent");
                 var delta=widget.PointToScreen(new System.Windows.Point())-before;
                 Check(delta.X==123 && delta.Y==79,"child should move immediately with parent while timer is stopped");
-                widget.UpdateLayout();TestPressFeedback(widget,button);
+                widget.UpdateLayout();TestPressFeedback(widget,button);TestPaperFlip(widget,button);
                 var message=(TextBlock)type.GetField("message",flags).GetValue(widget);
                 type.GetMethod("ShowNotice",flags).Invoke(widget,new object[]{"usage test"});
                 type.GetField("usageBubble",flags).SetValue(widget,true);
@@ -456,7 +498,7 @@ class Regression {
                 menu.IsOpen=false;
                 var travel=EdgeDock.Travel(new System.Windows.Size(800,600),new System.Windows.Size(130,128));
                 foreach(var snap in new[]{travel.BottomRight,travel.TopLeft,new System.Windows.Point(300,8),new System.Windows.Point(300,travel.Bottom)}){
-                    widget.SnapToEdge(snap,travel);
+                    widget.SnapToEdge(snap,travel,false);
                     place.Invoke(widget,new object[]{true});widget.UpdateLayout();
                     var start=portrait.PointToScreen(new System.Windows.Point());
                     var window=widget.PointToScreen(new System.Windows.Point());
@@ -621,6 +663,7 @@ class Regression {
         BubbleIdleAudit.Run();QuoteAudit.Run();SoundAudit.Run();
         BackgroundHostAudit.Run();
         CompanionAudit.Run();
+        LedgerAudit.Run();
         TestQuotaPost(false);TestQuotaPost(true);
         Task.WaitAll(Task.Run(()=>TestSlowBody("200 OK")),Task.Run(()=>TestSlowBody("503 Service Unavailable")));
         Console.WriteLine("PASS approval controls, turn estimation and concurrency, native child and movement, press/rebound, zoom, dock/flip, quota, reopen, MCP and timeout");

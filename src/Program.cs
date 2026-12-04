@@ -51,7 +51,9 @@ internal static class Program {
                     description="读取当前登录 Antigravity 账户的套餐剩余额度（五小时额度、每周额度及各自重置倒计时与重置时间），便于在执行大任务前评估余额或提醒切换模型。",
                     inputSchema=new {
                         type="object",
-                        properties=new {}
+                        properties=new {
+                            includeAllModels=new { type="boolean", description="是否包含非 Gemini（如 Claude / GPT）模型分组额度；省略时跟随用户菜单设置。" }
+                        }
                     }
                 }
             }
@@ -88,6 +90,10 @@ internal static class Program {
     }
     internal static object HandleToolCall(IDictionary<string,object> callParams,Action<TurnUsage.SayRequest> onSay,
         Func<Quota.Balance> readQuota,out int errorCode,out string errorMessage) {
+        return HandleToolCallWithOptions(callParams,onSay,includeAll=>readQuota==null?null:readQuota(),out errorCode,out errorMessage);
+    }
+    internal static object HandleToolCallWithOptions(IDictionary<string,object> callParams,Action<TurnUsage.SayRequest> onSay,
+        Func<bool?,Quota.Balance> readQuota,out int errorCode,out string errorMessage) {
         errorCode=0;errorMessage=null;
         string name=Quota.Text(callParams,"name");
         if(string.IsNullOrWhiteSpace(name)){errorCode=-32602;errorMessage="Missing tool name";return null;}
@@ -97,7 +103,10 @@ internal static class Program {
             if(message==""){
                 return new {content=new[]{new {type="text",text="message 不能为空。"}},isError=true};
             }
-            if(message.Length>160)message=message.Substring(0,159)+"…";
+            if(message.Length>160){
+                int cut=char.IsHighSurrogate(message[158])?158:159;
+                message=message.Substring(0,cut)+"…";
+            }
             var req=new TurnUsage.SayRequest{
                 Message=message,
                 Sound=ReadBool(args,"sound"),
@@ -108,7 +117,10 @@ internal static class Program {
             return new {content=new[]{new {type="text",text="已通知猫猫播报："+message}},isError=false};
         }
         if(name=="get_quota_summary"){
-            var balance=readQuota==null?new Quota.Balance{Error="额度服务暂不可用。"}:readQuota();
+            bool? includeAll=null;
+            if(args!=null && args.ContainsKey("includeAllModels") && args["includeAllModels"]!=null)
+                includeAll=ReadBool(args,"includeAllModels");
+            var balance=readQuota==null?new Quota.Balance{Error="额度服务暂不可用。"}:readQuota(includeAll);
             if(balance==null || balance.Error!=null || balance.Groups==null || balance.Groups.Count==0){
                 string err=balance!=null && !string.IsNullOrWhiteSpace(balance.Error)?balance.Error:"服务未返回可显示的套餐额度。";
                 return new {content=new[]{new {type="text",text=err}},isError=true};
@@ -119,13 +131,14 @@ internal static class Program {
         errorCode=-32602;errorMessage="Unknown tool: "+name;
         return null;
     }
-    static Quota.Balance ReadSessionBalance(Widget widget) {
+    static Quota.Balance ReadSessionBalance(Widget widget,bool? includeAllOverride) {
         var balance=new Quota.Balance();
         try{
+            bool includeAll=includeAllOverride.HasValue?includeAllOverride.Value:AlertSettings.Load(AlertSettings.DefaultPath).ShowAllModels;
             int session;
             using(var self=Process.GetCurrentProcess())session=self.SessionId;
             balance.Error=Quota.ReadForSession(session,8000,(json,serverPid)=>{
-                balance.Groups=Quota.Groups(json);
+                balance.Groups=Quota.Groups(json,includeAll);
                 return balance.Groups.Count==0?"服务未返回可显示的套餐额度。":null;
             });
             if(balance.Error==null && balance.Groups!=null && widget!=null)widget.ObserveQuota(balance.Groups);
@@ -155,14 +168,14 @@ internal static class Program {
                             var options=req.ContainsKey("params") ? req["params"] as Dictionary<string,object>:null;
                             var v=options!=null && options.ContainsKey("protocolVersion")?Convert.ToString(options["protocolVersion"]):"";
                             if(v!="2024-11-05" && v!="2025-03-26" && v!="2025-06-18" && v!="2025-11-25") v="2025-11-25";
-                            result=new {protocolVersion=v,capabilities=new {tools=new {}},serverInfo=new {name="antigravity-catgirl-quota-plugin",version="0.5.0"}};
+                            result=new {protocolVersion=v,capabilities=new {tools=new {}},serverInfo=new {name="antigravity-catgirl-quota-plugin",version="0.6.0"}};
                             break;
                         case "ping": result=new {};break;
                         case "tools/list": result=ListTools(); break;
                         case "tools/call":
                             var callParams=req.ContainsKey("params")?req["params"] as Dictionary<string,object>:null;
                             int code;string errMsg;
-                            result=HandleToolCall(callParams,widget.DeliverAgentSay,()=>ReadSessionBalance(widget),out code,out errMsg);
+                            result=HandleToolCallWithOptions(callParams,widget.DeliverAgentSay,includeAll=>ReadSessionBalance(widget,includeAll),out code,out errMsg);
                             if(code!=0){WriteError(writer,json,req["id"],code,errMsg);continue;}
                             break;
                         default: WriteError(writer,json,req["id"],-32601,"Method not found");continue;

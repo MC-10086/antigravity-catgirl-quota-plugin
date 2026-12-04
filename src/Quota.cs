@@ -49,7 +49,7 @@ internal static class Quota {
         if(items!=null)foreach(var entry in items){var row=entry as IDictionary<string,object>;if(row!=null)yield return row;}
     }
     internal sealed class Entry {
-        internal string Id,Window,Label,Value,RawReset;
+        internal string Id,Window,Label,Value,RawReset,GroupName;
         internal decimal Remaining;
         internal decimal? Fraction;
     }
@@ -73,14 +73,14 @@ internal static class Quota {
         internal List<Group> Groups;
         internal string Error;
     }
-    static bool AddBucket(List<Entry> result,IDictionary<string,object> b) {
+    static bool AddBucket(List<Entry> result,IDictionary<string,object> b,string groupName) {
         if(object.Equals(Get(b,"disabled"),true))return false;
         string label=Text(b,"displayName");
         if(label=="")label=Text(b,"bucketId");
         string window=Text(b,"window");
         if(window!="" && label.IndexOf(window,StringComparison.OrdinalIgnoreCase)<0)label=(label+" "+window).Trim();
         decimal fraction,amount;
-        var entry=new Entry{Id=Text(b,"bucketId"),Window=window,Label=label==""?"剩余额度":label,RawReset=Text(b,"resetTime")};
+        var entry=new Entry{Id=Text(b,"bucketId"),Window=window,Label=label==""?"剩余额度":label,RawReset=Text(b,"resetTime"),GroupName=groupName??""};
         string value;
         if(decimal.TryParse(Text(b,"remainingFraction"),NumberStyles.Float,CultureInfo.InvariantCulture,out fraction) && fraction>=0 && fraction<=1)
         {
@@ -115,16 +115,32 @@ internal static class Quota {
         if(id=="" && name=="")return null;
         return Tuple.Create(id!=""?"id:"+id:"name:"+name,Text(bucket,"window"));
     }
-    internal static List<Group> Groups(string json) {
+    internal static bool IsThirdPartyBucket(string groupName,string id,string label){
+        string combined=(groupName??"")+" "+(id??"")+" "+(label??"");
+        return combined.IndexOf("claude",StringComparison.OrdinalIgnoreCase)>=0 ||
+               combined.IndexOf("gpt",StringComparison.OrdinalIgnoreCase)>=0 ||
+               (id!=null && id.StartsWith("3p-",StringComparison.OrdinalIgnoreCase));
+    }
+    internal static string FriendlyBucketLabel(Period period,string groupName,string id,string fallback){
+        string baseLabel=period==Period.FiveHours?"五小时额度":period==Period.Weekly?"每周额度":(string.IsNullOrWhiteSpace(fallback)?"套餐额度":fallback);
+        if(IsThirdPartyBucket(groupName,id,fallback)){
+            if(period==Period.FiveHours)return "Claude/GPT 五小时";
+            if(period==Period.Weekly)return "Claude/GPT 每周";
+        }
+        return baseLabel;
+    }
+    internal static List<Group> Groups(string json) { return Groups(json,false); }
+    internal static List<Group> Groups(string json,bool includeAllModels) {
         var root=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(json);
         var data=Get(root,"response") as IDictionary<string,object>;
         var groups=new List<Group>();
         var groupedBuckets=new HashSet<Tuple<string,string>>();
         foreach(var g in Rows(data,"groups")){
             var group=new Group{Name=Text(g,"displayName")};
-            bool hidden=HiddenModel(g,"groupId");
+            bool hidden=!includeAllModels && HiddenModel(g,"groupId");
             foreach(var b in Rows(g,"buckets")){
-                if(hidden || HiddenModel(b,"bucketId") || object.Equals(Get(b,"disabled"),true) || AddBucket(group.Entries,b)){
+                bool hideBucket=!includeAllModels && HiddenModel(b,"bucketId");
+                if(hidden || hideBucket || object.Equals(Get(b,"disabled"),true) || AddBucket(group.Entries,b,group.Name)){
                     var key=BucketKey(b);
                     if(key!=null)groupedBuckets.Add(key);
                 }
@@ -134,8 +150,8 @@ internal static class Quota {
         var other=new Group();
         foreach(var b in Rows(data,"buckets")){
             var key=BucketKey(b);
-            if(groupedBuckets.Contains(key) || HiddenModel(b,"bucketId"))continue;
-            if(AddBucket(other.Entries,b) && key!=null)groupedBuckets.Add(key);
+            if(groupedBuckets.Contains(key) || (!includeAllModels && HiddenModel(b,"bucketId")))continue;
+            if(AddBucket(other.Entries,b,"") && key!=null)groupedBuckets.Add(key);
         }
         if(other.Entries.Count>0)groups.Add(other);
         return groups;
@@ -188,10 +204,11 @@ internal static class Quota {
             throw;
         }
     }
-    internal static Balance Read(IntPtr window) {
+    internal static Balance Read(IntPtr window) { return Read(window,false); }
+    internal static Balance Read(IntPtr window,bool includeAllModels) {
         var balance=new Balance();
         balance.Error=Read(window,8000,json=>{
-            balance.Groups=Groups(json);
+            balance.Groups=Groups(json,includeAllModels);
             return balance.Groups.Count==0?"服务未返回可显示的套餐额度。":null;
         });
         return balance;

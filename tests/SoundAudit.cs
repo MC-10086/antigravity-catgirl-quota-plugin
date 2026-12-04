@@ -74,6 +74,15 @@ internal static class SoundAudit {
                 File.WriteAllBytes(keepUser,new byte[]{1,2,3,4});
                 settings.Load();
                 Check(!File.Exists(orphanGuid) && File.Exists(keepUser),"Load cleans orphaned imported GUID WAVs while preserving unrelated files");
+                // Transient lock on settings.txt must never trigger CleanupOrphans and wipe valid imported WAVs.
+                string guardedGuid=Path.Combine(folder,"sounds",Guid.NewGuid().ToString("N")+".wav");
+                File.WriteAllBytes(guardedGuid,new byte[]{1,2,3,4});
+                string manifestPath=Path.Combine(folder,"sounds","settings.txt");
+                using(var locked=new FileStream(manifestPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){
+                    var fresh=new CustomSounds(Path.Combine(folder,"sounds"));
+                    fresh.Load();
+                }
+                Check(File.Exists(guardedGuid),"transient IOException reading settings.txt must not delete imported WAVs");
             }
         }finally{if(Directory.Exists(folder))Directory.Delete(folder,true);}
     }

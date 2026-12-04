@@ -12,9 +12,12 @@ using Windows.UI.Notifications;
 internal enum ChimeKind { Approval, Refill, Mascot }
 
 internal sealed class AlertSettings {
+    internal static readonly string DefaultPath=Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QuotaBuddy","alerts.txt");
     internal bool RefillToast=true;
     internal bool ApprovalAlert=true;
     internal bool WorkingPulse=true;
+    internal bool ShowAllModels=false;
 
     internal static AlertSettings Load(string path){
         var settings=new AlertSettings();
@@ -29,6 +32,7 @@ internal sealed class AlertSettings {
                 if(key.Equals("refillToast",StringComparison.OrdinalIgnoreCase))settings.RefillToast=enabled;
                 else if(key.Equals("approvalAlert",StringComparison.OrdinalIgnoreCase))settings.ApprovalAlert=enabled;
                 else if(key.Equals("workingPulse",StringComparison.OrdinalIgnoreCase))settings.WorkingPulse=enabled;
+                else if(key.Equals("showAllModels",StringComparison.OrdinalIgnoreCase))settings.ShowAllModels=enabled;
             }
         }catch(IOException){}catch(UnauthorizedAccessException){}
         return settings;
@@ -36,8 +40,8 @@ internal sealed class AlertSettings {
 
     internal void Save(string path){
         if(string.IsNullOrEmpty(path))return;
-        string content=string.Format("refillToast={0}\r\napprovalAlert={1}\r\nworkingPulse={2}\r\n",
-            RefillToast?1:0,ApprovalAlert?1:0,WorkingPulse?1:0);
+        string content=string.Format("refillToast={0}\r\napprovalAlert={1}\r\nworkingPulse={2}\r\nshowAllModels={3}\r\n",
+            RefillToast?1:0,ApprovalAlert?1:0,WorkingPulse?1:0,ShowAllModels?1:0);
         string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
             Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -52,7 +56,8 @@ internal sealed class AlertSettings {
 internal static class DesktopAlert {
     internal const string AppId="AntigravityCatgirl.QuotaBuddy";
     const string FallbackAppId="electron.app.Antigravity";
-    static readonly object ChimeLock=new object();
+    static readonly object ChimeCacheLock=new object();
+    static readonly object ChimePlayLock=new object();
     static readonly Dictionary<ChimeKind,byte[]> ChimeCache=new Dictionary<ChimeKind,byte[]>();
     static readonly object RegLock=new object();
     static string registeredIcon;
@@ -64,7 +69,15 @@ internal static class DesktopAlert {
     static string EscapeXml(string value){
         if(string.IsNullOrEmpty(value))return "";
         var cleaned=new StringBuilder(value.Length);
-        foreach(char ch in value){
+        for(int i=0;i<value.Length;i++){
+            char ch=value[i];
+            if(char.IsHighSurrogate(ch)){
+                if(i+1<value.Length && char.IsLowSurrogate(value[i+1])){
+                    cleaned.Append(ch).Append(value[++i]);
+                }
+                continue;
+            }
+            if(char.IsLowSurrogate(ch) || ch==0xFFFE || ch==0xFFFF)continue;
             if(ch>=0x20 || ch=='\t' || ch=='\n' || ch=='\r')cleaned.Append(ch);
         }
         return SecurityElement.Escape(cleaned.ToString())??"";
@@ -219,14 +232,14 @@ internal static class DesktopAlert {
             return;
         }
         byte[] wav;
-        lock(ChimeLock){
+        lock(ChimeCacheLock){
             if(!ChimeCache.TryGetValue(kind,out wav)){
                 wav=BuildChimeWav(kind);
                 ChimeCache[kind]=wav;
             }
         }
         ThreadPool.QueueUserWorkItem(_=>{
-            lock(ChimeLock){
+            lock(ChimePlayLock){
                 try{
                     using(var stream=new MemoryStream(wav,false))
                     using(var player=new SoundPlayer(stream)){

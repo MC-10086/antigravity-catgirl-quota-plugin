@@ -16,7 +16,7 @@ internal static class TurnUsage {
         public int DurationSeconds;
     }
     public sealed class Bucket {
-        public string Id,Window,Label,Reset;
+        public string Id,Window,Label,Reset,GroupName;
         public bool Percent;
         public decimal Value;
     }
@@ -46,20 +46,22 @@ internal static class TurnUsage {
         return value.ToString("0.##",CultureInfo.InvariantCulture)+"%";
     }
 
-    internal static Sample Parse(string json,int pid){
+    internal static Sample Parse(string json,int pid){ return Parse(json,pid,false); }
+    internal static Sample Parse(string json,int pid,bool includeAllModels){
         var sample=new Sample{HostPid=pid};
-        foreach(var entry in Quota.Groups(json).SelectMany(group=>group.Entries)){
+        foreach(var entry in Quota.Groups(json,includeAllModels).SelectMany(group=>group.Entries)){
             if(entry.Id=="" || sample.Buckets.Any(b=>b.Id==entry.Id && b.Window==entry.Window))continue;
             sample.Buckets.Add(new Bucket{Id=entry.Id,Window=entry.Window,Label=entry.Label,Reset=entry.RawReset,
-                Percent=entry.Fraction.HasValue,Value=entry.Remaining});
+                GroupName=entry.GroupName??"",Percent=entry.Fraction.HasValue,Value=entry.Remaining});
         }
         return sample;
     }
     static Sample Capture(){
         try{
+            bool includeAll=AlertSettings.Load(AlertSettings.DefaultPath).ShowAllModels;
             using(var self=Process.GetCurrentProcess()){
                 Sample sample=null;
-                Quota.ReadForSession(self.SessionId,5500,(json,serverPid)=>{sample=Parse(json,serverPid);return "";});
+                Quota.ReadForSession(self.SessionId,7500,(json,serverPid)=>{sample=Parse(json,serverPid,includeAll);return "";});
                 return sample;
             }
         }catch(Exception){return null;}
@@ -73,10 +75,18 @@ internal static class TurnUsage {
         return Quota.TryReset(first,out a) && Quota.TryReset(second,out b) && a==b;
     }
     internal static string Difference(Turn turn,Sample after){
-        if(turn.Shared)return "有对话并行，无法单独计算本轮消耗。";
+        string status;
+        List<UsageHistory.BucketDelta> deltas;
+        return Analyze(turn,after,out status,out deltas);
+    }
+    internal static string Analyze(Turn turn,Sample after,out string status,out List<UsageHistory.BucketDelta> deltas){
+        deltas=new List<UsageHistory.BucketDelta>();
+        if(turn.Shared){status="parallel";return "有对话并行，无法单独计算本轮消耗。";}
         var before=turn.Before;
-        if(!HasBuckets(before) || !HasBuckets(after) || after.HostPid!=before.HostPid)
+        if(!HasBuckets(before) || !HasBuckets(after) || after.HostPid!=before.HostPid){
+            status="missing";
             return "缺少可比较的余额，无法计算本轮消耗。";
+        }
         var changes=new List<string>();bool skipped=after.Buckets.Count!=before.Buckets.Count;
         foreach(var item in before.Buckets.Select(b=>new {Bucket=b,Cycle=Quota.PeriodOf(b.Window,b.Label,b.Id)}).OrderBy(x=>x.Cycle)){
             var b=item.Bucket;
@@ -84,13 +94,21 @@ internal static class TurnUsage {
             if(end==null || b.Percent!=end.Percent || !SameReset(b.Reset,end.Reset) || end.Value>b.Value){skipped=true;continue;}
             decimal used=b.Value-end.Value;
             if(used==0)continue;
-            string label=item.Cycle==Quota.Period.FiveHours?"五小时额度":item.Cycle==Quota.Period.Weekly?"每周额度":b.Label;
+            string label=Quota.FriendlyBucketLabel(item.Cycle,b.GroupName,b.Id,b.Label);
             changes.Add(label+" · "+(used<0.01m?"<0.01":used.ToString("0.##",CultureInfo.InvariantCulture))+(b.Percent?"%":" 额度单位"));
             changes.Add(RemainingPrefix+FormatValue(end.Value,b.Percent));
             DateTimeOffset reset;
             if(Quota.TryReset(end.Reset,out reset))changes.Add(ResetPrefix+reset.ToString("o",CultureInfo.InvariantCulture));
+            deltas.Add(new UsageHistory.BucketDelta{
+                Id=b.Id??"",Group=b.GroupName??"",Label=label,PeriodCode=(int)item.Cycle,
+                Percent=b.Percent,Used=used,Remaining=end.Value
+            });
         }
-        if(changes.Count==0)return skipped?"额度已刷新或分组有变化，无法计算本轮消耗。":"本轮额度暂未观察到扣减。";
+        if(changes.Count==0){
+            status=skipped?"reset":"zero";
+            return skipped?"额度已刷新或分组有变化，无法计算本轮消耗。":"本轮额度暂未观察到扣减。";
+        }
+        status="ok";
         return "本轮消耗\n"+string.Join("\n",changes)+(skipped?"\n部分额度无法比较。":"");
     }
     static string ExpandHome(string path,string userProfile){
@@ -126,6 +144,7 @@ internal static class TurnUsage {
         }
         return int.TryParse(Convert.ToString(raw,CultureInfo.InvariantCulture),NumberStyles.Integer,CultureInfo.InvariantCulture,out value);
     }
+    internal static bool WithHistoryLock(Func<bool> action){return WithMutex(action);}
     static bool WithMutex(Func<bool> action){
         using(var gate=new Mutex(false,MutexName)){
             try{if(!gate.WaitOne(7000))return false;}catch(AbandonedMutexException){}
@@ -159,10 +178,10 @@ internal static class TurnUsage {
         return nowUtc-fileLastWriteUtc<=window;
     }
     internal static void HandleHook(string input,bool end){
-        ProcessHook(input,end,Folder,Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),Capture,WithMutex,SignalBalanceChanged,CurrentServerPid(false));
+        ProcessHook(input,end,Folder,Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),Capture,WithMutex,SignalBalanceChanged,CurrentServerPid(false),UsageHistory.DefaultPath);
     }
     internal static bool ProcessHook(string input,bool end,string folder,string userProfile,Func<Sample> capture,
-        Func<Func<bool>,bool> locked,Action onSettled,int serverPid=0){
+        Func<Func<bool>,bool> locked,Action onSettled,int serverPid=0,string historyPath=null){
         if(string.IsNullOrWhiteSpace(input))return false;
         var meta=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(input);
         Guid id;
@@ -175,7 +194,20 @@ internal static class TurnUsage {
             bool idle=!end || (meta.ContainsKey("fullyIdle")
                 ?!Equals(meta["fullyIdle"],false)
                 :!(meta.ContainsKey("terminationReason") || meta.ContainsKey("executionNum")));
-            if(!Record(folder,id,end,idle,capture,startStep,firstInvocation,serverPid))return false;
+            string modelName=null;
+            if(end && idle && !string.IsNullOrEmpty(historyPath)){
+                string rawModel=Quota.Text(meta,"model");
+                if(string.IsNullOrWhiteSpace(rawModel))rawModel=Quota.Text(meta,"modelName");
+                if(string.IsNullOrWhiteSpace(rawModel))rawModel=Quota.Text(meta,"modelId");
+                if(!string.IsNullOrWhiteSpace(rawModel)){
+                    modelName=UsageHistory.FormatModelName(rawModel);
+                }else{
+                    string transcript=ExpandHome(Quota.Text(meta,"transcriptPath"),userProfile);
+                    string artifacts=ExpandHome(Quota.Text(meta,"artifactDirectoryPath"),userProfile);
+                    modelName=UsageHistory.ReadModelFromTranscript(transcript,artifacts);
+                }
+            }
+            if(!Record(folder,id,end,idle,capture,startStep,firstInvocation,serverPid,historyPath,modelName))return false;
             if(onSettled!=null)onSettled();
             return true;
         });
@@ -202,7 +234,7 @@ internal static class TurnUsage {
         catch(OverflowException){return null;}
     }
     // True when this hook commits a new settlement (pending or final).
-    internal static bool Record(string folder,Guid id,bool end,bool idle,Func<Sample> capture,int startStep=-1,bool firstInvocation=true,int serverPid=0){
+    internal static bool Record(string folder,Guid id,bool end,bool idle,Func<Sample> capture,int startStep=-1,bool firstInvocation=true,int serverPid=0,string historyPath=null,string modelName=null){
         var now=DateTime.UtcNow;
         var cutoff=now.AddDays(-1);
         var json=new JavaScriptSerializer();
@@ -263,15 +295,41 @@ internal static class TurnUsage {
             Write(path,json.Serialize(fresh));return false;
         }
         if(turn==null)turn=new Turn();
+        if(!idle){
+            // Do not emit an interim notice while background tasks are still running;
+            // keep the original baseline and notify once when the turn actually finishes.
+            turn.Waiting=true;turn.Closed=false;
+            if(turn.ServerPid==0)turn.ServerPid=serverPid!=0?serverPid:(turn.Before!=null?turn.Before.HostPid:0);
+            Write(path,json.Serialize(turn));
+            return false;
+        }
         var after=!turn.Shared && HasBuckets(turn.Before)?capture():null;
-        string result=Difference(turn,after);
-        if(!idle)result+="\n后台仍在运行，最终额度待结算。";
-        turn.Waiting=!idle;turn.Closed=idle;
+        string status;
+        List<UsageHistory.BucketDelta> deltas;
+        string result=Analyze(turn,after,out status,out deltas);
+        turn.Waiting=false;turn.Closed=true;
         if(turn.ServerPid==0)turn.ServerPid=serverPid!=0?serverPid:(after!=null?after.HostPid:0);
-        if(idle)turn.Before=null;
+        turn.Before=null;
         Write(path,json.Serialize(turn));
+        string shortId=id.ToString("N").Substring(0,8);
+        string sessionTag="\n会话 "+shortId;
+        foreach(string existing in Directory.EnumerateFiles(folder,"*.notice")){
+            if(!StateName.IsMatch(Path.GetFileName(existing)))continue;
+            try{
+                if(File.ReadAllText(existing).EndsWith(sessionTag,StringComparison.Ordinal))File.Delete(existing);
+            }catch(IOException){}catch(UnauthorizedAccessException){}
+        }
         Write(Path.Combine(folder,now.Ticks.ToString("D19")+"-"+Guid.NewGuid().ToString("N")+".notice"),
-            result+"\n会话 "+id.ToString("N").Substring(0,8));
+            result+sessionTag);
+        if(!string.IsNullOrEmpty(historyPath)){
+            UsageHistory.Append(historyPath,new UsageHistory.Entry{
+                TimestampUtc=now.ToString("o",CultureInfo.InvariantCulture),
+                SessionId=shortId,
+                Model=modelName??"",
+                Status=status,
+                Deltas=deltas
+            });
+        }
         return true;
     }
     internal static string NextNotice(){
@@ -279,8 +337,10 @@ internal static class TurnUsage {
             if(!Directory.Exists(Folder))return null;
             foreach(string path in Directory.EnumerateFiles(Folder,"*.notice").OrderBy(x=>x,StringComparer.Ordinal)){
                 if(!StateName.IsMatch(Path.GetFileName(path)))continue;
-                if(File.GetLastWriteTimeUtc(path)<DateTime.UtcNow.AddHours(-1)){File.Delete(path);continue;}
-                string text=File.ReadAllText(path);File.Delete(path);return text;
+                try{
+                    if(File.GetLastWriteTimeUtc(path)<DateTime.UtcNow.AddHours(-1)){File.Delete(path);continue;}
+                    string text=File.ReadAllText(path);File.Delete(path);return text;
+                }catch(IOException){}catch(UnauthorizedAccessException){}
             }
         }catch(IOException){}catch(UnauthorizedAccessException){}
         return null;
@@ -321,8 +381,11 @@ internal static class TurnUsage {
             JavaScriptSerializer json=null;
             foreach(string path in Directory.EnumerateFiles(folder,"*.say").OrderBy(x=>x,StringComparer.Ordinal)){
                 if(!StateName.IsMatch(Path.GetFileName(path)))continue;
-                if(File.GetLastWriteTimeUtc(path)<DateTime.UtcNow.AddMinutes(-2)){File.Delete(path);continue;}
-                string raw=File.ReadAllText(path);File.Delete(path);
+                string raw;
+                try{
+                    if(File.GetLastWriteTimeUtc(path)<DateTime.UtcNow.AddMinutes(-2)){File.Delete(path);continue;}
+                    raw=File.ReadAllText(path);File.Delete(path);
+                }catch(IOException){continue;}catch(UnauthorizedAccessException){continue;}
                 if(json==null)json=new JavaScriptSerializer();
                 try{
                     var req=json.Deserialize<SayRequest>(raw);

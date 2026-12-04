@@ -30,22 +30,23 @@ internal static class TurnAudit {
             TurnUsage.Record(folder,id,false,true,capture,10);
             TurnUsage.Record(folder,id,false,true,capture,-1,false);
             Check(File.Exists(stalePeer) && reads==1,"duplicate starts and continuations skip directory cleanup");
-            Check(TurnUsage.Record(folder,id,true,false,capture),"new pending settlement signals balance refresh");
-            Check(!File.Exists(stalePeer),"state transitions still clean up expired files");
+            Check(!TurnUsage.Record(folder,id,true,false,capture),"pending background stop stays silent until final completion");
+            Check(!File.Exists(stalePeer) && reads==1 && Directory.GetFiles(folder,"*.notice").Length==0,"pending stop cleans expired files without capturing or emitting a premature notice");
             Check(File.Exists(unrelated),"State cleanup must preserve unrelated files");
             TurnUsage.Record(folder,id,false,true,capture,-1,false);
-            Check(!TurnUsage.Record(folder,id,true,false,capture),"repeat stop must not trigger another refresh");
+            Check(!TurnUsage.Record(folder,id,true,false,capture),"repeat pending stop must not emit a notice");
             Check(TurnUsage.Record(folder,id,true,true,capture),"final settlement signals fresh balance");
             var notes=Directory.GetFiles(folder,"*.notice").Select(File.ReadAllText).ToArray();
-            Check(reads==3 && notes.Length==2 && notes.Any(n=>n.Contains("每周额度 · 3%")),"background continuation must retain the first sample");
+            Check(reads==2 && notes.Length==1 && notes[0].Contains("每周额度 · 1%"),"background continuation retains first sample and emits exactly one notice");
 
             Func<TurnUsage.Sample> unexpected=()=>{throw new Exception("unexpected account refresh");};
             TurnUsage.Record(folder,id,false,true,unexpected,10);
             TurnUsage.Record(folder,id,true,true,unexpected);
-            Check(Directory.GetFiles(folder,"*.notice").Length==2,"replayed hooks must not reopen an already settled turn");
+            Check(Directory.GetFiles(folder,"*.notice").Length==1,"replayed hooks must not reopen an already settled turn");
             TurnUsage.Record(folder,id,false,true,unexpected,-1,false);
             TurnUsage.Record(folder,id,true,true,unexpected);
-            Check(Directory.GetFiles(folder,"*.notice").Select(File.ReadAllText).Any(n=>n.Contains("缺少可比较的余额")),"missed turn start must report missing baseline");
+            var idNotes=Directory.GetFiles(folder,"*.notice").Select(File.ReadAllText).ToArray();
+            Check(idNotes.Length==1 && idNotes[0].Contains("缺少可比较的余额"),"new notice for same conversation replaces unconsumed older notice");
 
             TurnUsage.Record(folder,id,false,true,()=>Balance(70),20);
             TurnUsage.Record(folder,peer,false,true,unexpected,30);
@@ -69,8 +70,8 @@ internal static class TurnAudit {
             TurnUsage.Record(folder,peer,true,true,unexpected);
             var peerNotes=Directory.GetFiles(folder,"*.notice").Select(File.ReadAllText)
                 .Where(n=>n.Contains(peer.ToString("N").Substring(0,8)) && n.Contains("缺少可比较的余额")).ToArray();
-            Check(peerNotes.Length==2 && peerNotes.Count(n=>n.Contains("待结算"))==1,
-                "unusable baselines report both pending and final status without refreshing");
+            Check(peerNotes.Length==1 && !peerNotes[0].Contains("待结算"),
+                "unusable baseline emits only one final notice without refreshing");
             int nextStep=40;
             foreach(var corrupt in new[]{"{]","null"}){
                 File.WriteAllText(stalePeer,corrupt);
@@ -179,9 +180,7 @@ internal static class TurnAudit {
             int reads=0,signals=0;
             Func<TurnUsage.Sample> capture=()=>{
                 reads++;
-                if(reads==1)return PairBalance(90m,95m);
-                if(reads==2)return PairBalance(87.5m,94.5m);
-                return PairBalance(86m,94m);
+                return reads==1?PairBalance(90m,95m):PairBalance(86m,94m);
             };
             // Proto3 omits zero invocationNum and initialNumSteps on a fresh conversation, and Antigravity 2.x sends transcript_full.jsonl.
             string startOmittedZero=json.Serialize(new{
@@ -204,18 +203,16 @@ internal static class TurnAudit {
             Check(!TurnUsage.ProcessHook(midTurn,false,folder,home,capture,unlocked,()=>signals++),"mid-turn invocation skips settlement");
             Check(reads==1,"mid-turn invocation must not re-query quota");
 
-            // Stop with proto3-omitted fullyIdle=false + terminationReason must produce pending notice without closing turn.
+            // Stop with proto3-omitted fullyIdle=false + terminationReason must keep waiting without popping a premature notice.
             string pendingStop=json.Serialize(new{
                 hookEventName="Stop",
                 conversationId=id.ToString("D"),
                 transcriptPath=fullLog,
                 terminationReason="NO_TOOL_CALL"
             });
-            Check(TurnUsage.ProcessHook(pendingStop,true,folder,home,capture,unlocked,()=>signals++),"pending stop settles interim balance");
-            Check(reads==2 && signals==1,"pending stop captures after sample and signals widget");
-            var pendingNotice=Directory.GetFiles(folder,"*.notice").Select(File.ReadAllText).Single();
-            Check(pendingNotice.Contains("五小时额度 · 2.5%") && pendingNotice.Contains("每周额度 · 0.5%") && pendingNotice.Contains("待结算"),
-                "pending stop reports interim consumption and waiting state");
+            Check(!TurnUsage.ProcessHook(pendingStop,true,folder,home,capture,unlocked,()=>signals++),"pending stop does not signal or emit premature popup");
+            Check(reads==1 && signals==0 && Directory.GetFiles(folder,"*.notice").Length==0,
+                "pending stop keeps baseline and avoids duplicate mid-turn popup");
 
             // Background task wakeup on the SAME conversation in Antigravity 2.x fires PreInvocation with
             // omitted invocationNum=0 and an incremented initialNumSteps. It must resume the waiting turn
@@ -227,9 +224,13 @@ internal static class TurnAudit {
                 initialNumSteps=42
             });
             Check(!TurnUsage.ProcessHook(wakeupStart,false,folder,home,capture,unlocked,()=>signals++),"wakeup PreInvocation does not settle");
-            Check(reads==2,"wakeup from waiting turn must reuse original baseline without extra capture");
+            Check(reads==1,"wakeup from waiting turn must reuse original baseline without extra capture");
 
-            // Final stop with fullyIdle=true closes the turn and computes net delta from original baseline.
+            // A second mid-turn background pause must also stay silent.
+            Check(!TurnUsage.ProcessHook(pendingStop,true,folder,home,capture,unlocked,()=>signals++),"second pending stop stays silent");
+            Check(Directory.GetFiles(folder,"*.notice").Length==0,"multiple background pauses never queue multiple popups");
+
+            // Final stop with fullyIdle=true closes the turn and computes net delta from original baseline once.
             string finalStop=json.Serialize(new{
                 hookEventName="Stop",
                 conversationId=id.ToString("D"),
@@ -238,10 +239,10 @@ internal static class TurnAudit {
                 fullyIdle=true
             });
             Check(TurnUsage.ProcessHook(finalStop,true,folder,home,capture,unlocked,()=>signals++),"final idle stop commits settlement");
-            Check(reads==3 && signals==2,"final idle stop captures final sample and signals widget");
+            Check(reads==2 && signals==1,"final idle stop captures final sample and signals widget once");
             var allNotices=Directory.GetFiles(folder,"*.notice").Select(File.ReadAllText).ToArray();
-            Check(allNotices.Any(n=>n.Contains("五小时额度 · 4%") && n.Contains("每周额度 · 1%") && !n.Contains("待结算") && !n.Contains("并行")),
-                "final stop after waiting wakeup reports cumulative turn delta without false parallel warning");
+            Check(allNotices.Length==1 && allNotices[0].Contains("五小时额度 · 4%") && allNotices[0].Contains("每周额度 · 1%") && !allNotices[0].Contains("待结算") && !allNotices[0].Contains("并行"),
+                "final stop after waiting wakeups emits strictly one cumulative notice without false parallel warning");
 
             // Reject non-desktop surfaces, mismatched conversation IDs, traversal paths, and invalid paths cleanly.
             Guid other=Guid.NewGuid();
