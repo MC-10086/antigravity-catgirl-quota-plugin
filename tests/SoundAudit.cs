@@ -53,8 +53,14 @@ internal static class SoundAudit {
                 current.Load();
                 Check(current.Enabled && current.Press.Name==original.Name && current.Release==null,"Saved choices must reload");
                 var cat=(Button)((Canvas)widget.Child).Children[0];
-                var item=cat.ContextMenu.Items.OfType<MenuItem>().Single(m=>Equals(m.Header,"自定义音效"));
-                Action open=()=>item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                var settingsItem=cat.ContextMenu.Items.OfType<MenuItem>().Single(m=>Equals(m.Header,"设置中心…"));
+                Action open=()=>{
+                    settingsItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    var sw=(SettingsWindow)typeof(Widget).GetField("settingsWindow",flags).GetValue(widget);
+                    sw.SelectTab(3);
+                    typeof(Widget).GetMethod("OpenSoundEditor",flags).Invoke(widget,null);
+                    sw.Close();
+                };
                 Func<StackPanel> panel=()=> (StackPanel)((SoundEditor)typeof(Widget).GetField("soundEditor",flags).GetValue(widget)).Content;
                 open();
                 var rows=panel().Children.OfType<Border>().ToArray();

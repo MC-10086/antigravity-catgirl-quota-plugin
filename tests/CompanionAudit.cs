@@ -345,11 +345,12 @@ internal static class CompanionAudit {
                 approval.Invoke(widget,new object[]{true});
                 Check(toasts.Count==2,"clearing approval rearms alert for next prompt");
 
-                // 5. Context menu includes 提醒与联动 submenu and keeps 关闭猫猫 at bottom.
+                // 5. Slimmed context menu exposes 设置中心… and keeps 关闭猫猫 at bottom.
                 var menu=(ContextMenu)type.GetField("sizeMenu",Private).GetValue(widget);
-                var alertMenu=menu.Items.OfType<MenuItem>().Single(m=>Equals(m.Header,"提醒与联动"));
-                Check(alertMenu.Items.OfType<MenuItem>().Count()==4 && Equals(((MenuItem)menu.Items[menu.Items.Count-1]).Header,"关闭猫猫"),
-                    "alerts submenu wired cleanly above close item");
+                var settingsItem=menu.Items.OfType<MenuItem>().Single(m=>Equals(m.Header,"设置中心…"));
+                var miniPeekMenu=menu.Items.OfType<MenuItem>().Single(m=>Equals(m.Header,"边缘迷你探头"));
+                Check(settingsItem!=null && miniPeekMenu.IsCheckable && Equals(((MenuItem)menu.Items[menu.Items.Count-1]).Header,"关闭猫猫"),
+                    "slimmed menu exposes Settings Center and Mini Peek cleanly above close item");
                 type.GetField("leader",Private).SetValue(widget,false);
             }
         }finally{

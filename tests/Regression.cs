@@ -458,7 +458,7 @@ class Regression {
                 Check(type.GetField("interruptedUsage",flags).GetValue(widget)==null,"explicit dismissal does not replay a notice");
                 var menu=button.ContextMenu;
                 menu.PlacementTarget=button;menu.IsOpen=true;PumpFor(60);
-                var appearances=(MenuItem)menu.Items[1];
+                var appearances=menu.Items.OfType<MenuItem>().Single(m=>Equals(m.Header,"角色形象"));
                 appearances.IsSubmenuOpen=true;PumpFor(80);
                 var choice=(MenuItem)appearances.Items[0];
                 Check(choice.ActualWidth>0 && System.Windows.PresentationSource.FromVisual(choice)!=null,"appearance submenu renders in a popup");
@@ -473,29 +473,36 @@ class Regression {
                     Check(check.IsVisible==choice.IsChecked && check.Stroke!=null && choice.Foreground!=null,"submenu selection and theme resolve inside popup");
                 }
                 appearances.IsSubmenuOpen=false;
-                var row=(StackPanel)((MenuItem)menu.Items[0]).Header;
-                var slider=row.Children.OfType<Slider>().Single();
-                var readout=row.Children.OfType<TextBlock>().Last();
+                var settingsItem=menu.Items.OfType<MenuItem>().Single(m=>Equals(m.Header,"设置中心…"));
+                settingsItem.RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));PumpFor(60);
+                var sw=(SettingsWindow)type.GetField("settingsWindow",flags).GetValue(widget);
+                Check(sw!=null && sw.IsVisible,"settings center opens from context menu");
+                var slider=(Slider)typeof(SettingsWindow).GetField("zoomSlider",flags).GetValue(sw);
+                var readout=(TextBlock)typeof(SettingsWindow).GetField("zoomLabel",flags).GetValue(sw);
                 var track=(System.Windows.Controls.Primitives.Track)slider.Template.FindName("PART_Track",slider);
                 // Drag toward 107% to check that the thumb settles on 105%.
                 var deltaEvent=new System.Windows.Controls.Primitives.DragDeltaEventArgs(7/track.ValueFromDistance(1,0),0);
                 deltaEvent.RoutedEvent=System.Windows.Controls.Primitives.Thumb.DragDeltaEvent;
                 track.Thumb.RaiseEvent(deltaEvent);
-                Check(slider.Value==105 && menu.IsOpen && Math.Abs(button.Width-1.3*slider.Value)<.001,"drag snaps to five-point increments with live preview");
+                Check(slider.Value==105 && Math.Abs(button.Width-1.3*slider.Value)<.001,"drag snaps to five-point increments with live preview");
                 Slider.DecreaseSmall.Execute(null,slider);
                 Check(slider.Value==100,"keyboard adjusts zoom by five points");
                 Slider.IncreaseSmall.Execute(null,slider);
                 double dragged=slider.Value;
-                menu.IsOpen=false;menu.IsOpen=true;PumpFor(60);
+                sw.Close();PumpFor(30);
+                settingsItem.RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));PumpFor(60);
+                sw=(SettingsWindow)type.GetField("settingsWindow",flags).GetValue(widget);
+                slider=(Slider)typeof(SettingsWindow).GetField("zoomSlider",flags).GetValue(sw);
+                readout=(TextBlock)typeof(SettingsWindow).GetField("zoomLabel",flags).GetValue(sw);
                 Check(slider.Value==dragged && readout.Text==dragged+"%","reopen retains zoom");
                 foreach(var percent in new[]{205,135,45,85,100}){
                     slider.Value=percent;
                     int expected=Math.Min(200,Math.Max(50,percent));
-                    Check(Math.Abs(button.Width-130*expected/100.0)<.001 && Math.Abs(bubble.Width-224*expected/100.0)<.001,"menu scales mascot and bubble");
+                    Check(Math.Abs(button.Width-130*expected/100.0)<.001 && Math.Abs(bubble.Width-224*expected/100.0)<.001,"settings center scales mascot and bubble");
                     Check(readout.Text==expected+"%","zoom label and limits");
                     Check(!bubble.IsVisible,"zoom opened the quota bubble");
                 }
-                menu.IsOpen=false;
+                sw.Close();menu.IsOpen=false;
                 var travel=EdgeDock.Travel(new System.Windows.Size(800,600),new System.Windows.Size(130,128));
                 foreach(var snap in new[]{travel.BottomRight,travel.TopLeft,new System.Windows.Point(300,8),new System.Windows.Point(300,travel.Bottom)}){
                     widget.SnapToEdge(snap,travel,false);
@@ -654,18 +661,26 @@ class Regression {
             peer.GetAwaiter().GetResult();
         }finally{server.Stop();}
     }
-    [STAThread] static void Main(string[] args){
-        AppContext.SetSwitch("Switch.System.Windows.DoNotScaleForDpiChanges",false);
-        TestDock();TestLeftFlip();TestQuota();TestMascotMedia();
-        // WPF async event handlers resume on the UI dispatcher.
-        System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-        TestBubble(false);TestBubble(true);TestStablePortrait();TestMcp(args[0]);TestTurnEvents();TestApprovalControls();TurnAudit.Run();MediaAudit.Run();ApprovalAudit.Run();
-        BubbleIdleAudit.Run();QuoteAudit.Run();SoundAudit.Run();
-        BackgroundHostAudit.Run();
-        CompanionAudit.Run();
-        LedgerAudit.Run();
-        TestQuotaPost(false);TestQuotaPost(true);
-        Task.WaitAll(Task.Run(()=>TestSlowBody("200 OK")),Task.Run(()=>TestSlowBody("503 Service Unavailable")));
-        Console.WriteLine("PASS approval controls, turn estimation and concurrency, native child and movement, press/rebound, zoom, dock/flip, quota, reopen, MCP and timeout");
+    [STAThread] static int Main(string[] args){
+        try{
+            AppContext.SetSwitch("Switch.System.Windows.DoNotScaleForDpiChanges",false);
+            TestDock();TestLeftFlip();TestQuota();TestMascotMedia();
+            // WPF async event handlers resume on the UI dispatcher.
+            System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+            TestBubble(false);TestBubble(true);TestStablePortrait();TestMcp(args[0]);TestTurnEvents();TestApprovalControls();TurnAudit.Run();MediaAudit.Run();ApprovalAudit.Run();
+            BubbleIdleAudit.Run();QuoteAudit.Run();SoundAudit.Run();
+            BackgroundHostAudit.Run();
+            CompanionAudit.Run();
+            LedgerAudit.Run();
+            V07Audit.Run();
+            TestQuotaPost(false);TestQuotaPost(true);
+            Task.WaitAll(Task.Run(()=>TestSlowBody("200 OK")),Task.Run(()=>TestSlowBody("503 Service Unavailable")));
+            Console.WriteLine("PASS approval controls, turn estimation and concurrency, native child and movement, press/rebound, zoom, dock/flip, quota, reopen, MCP and timeout");
+            return 0;
+        }catch(Exception ex){
+            Console.Error.WriteLine("TEST_FAIL: "+ex.GetType().FullName+": "+ex.Message);
+            Console.Error.WriteLine(ex.StackTrace);
+            return 1;
+        }
     }
 }

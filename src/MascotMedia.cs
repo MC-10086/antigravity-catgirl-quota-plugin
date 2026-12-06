@@ -32,8 +32,21 @@ internal sealed class MascotMedia {
     readonly string defaultSound,defaultPressSound;
     readonly Dictionary<string,ImageSource> images=new Dictionary<string,ImageSource>(StringComparer.OrdinalIgnoreCase);
     readonly Queue<string> imageOrder=new Queue<string>();
+    readonly Dictionary<string,CustomSkinInfo> customSkins=new Dictionary<string,CustomSkinInfo>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string,ImageSource> customIdleCache=new Dictionary<string,ImageSource>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string,ImageSource> customPressedCache=new Dictionary<string,ImageSource>(StringComparer.OrdinalIgnoreCase);
+    string customSkinsDir;
+    string selectedCustomKey;
     Profile selected;
     Profile selectedPortrait;
+    internal string CustomSkinsDir {get{return customSkinsDir;}}
+    internal List<CustomSkinInfo> CustomSkinList {
+        get{
+            var list=new List<CustomSkinInfo>(customSkins.Values);
+            list.Sort((a,b)=>StringComparer.OrdinalIgnoreCase.Compare(a.Name,b.Name));
+            return list;
+        }
+    }
     internal string ClickSoundPath {get;private set;}
     internal string DefaultTapSound {get;private set;}
     internal string TapSoundPath {get;private set;}
@@ -156,16 +169,69 @@ internal sealed class MascotMedia {
         }
         return profile;
     }
+    internal void ReloadCustomSkins(string skinsDir){
+        customSkinsDir=skinsDir;
+        customSkins.Clear();
+        customIdleCache.Clear();
+        customPressedCache.Clear();
+        selectedCustomKey=null;
+        if(string.IsNullOrWhiteSpace(skinsDir))return;
+        foreach(var info in CustomSkins.LoadAll(skinsDir)){
+            customSkins[info.Key]=info;
+        }
+    }
+    internal bool HasCustomSkin(string key){
+        return !string.IsNullOrWhiteSpace(key) && customSkins.ContainsKey(key);
+    }
+    bool TryLoadCustomImages(CustomSkinInfo info,out ImageSource idle,out ImageSource pressed){
+        idle=null;pressed=null;
+        if(info==null)return false;
+        if(customIdleCache.TryGetValue(info.Key,out idle)){
+            customPressedCache.TryGetValue(info.Key,out pressed);
+            return idle!=null;
+        }
+        BitmapSource croppedIdle,croppedPressed;
+        int sw,sh;Int32Rect crop;
+        if(!CustomSkins.LoadPairAligned(info.IdlePath,info.PressedPath,out croppedIdle,out croppedPressed,out sw,out sh,out crop))return false;
+        info.SourceWidth=sw;info.SourceHeight=sh;
+        info.CroppedWidth=croppedIdle.PixelWidth;info.CroppedHeight=croppedIdle.PixelHeight;
+        idle=croppedIdle;
+        pressed=croppedPressed;
+        customIdleCache[info.Key]=idle;
+        customPressedCache[info.Key]=pressed;
+        return true;
+    }
     internal void Select(string modelId,string pinnedName=null){
         var profile=ProfileFor(modelId);
-        var skin=pinnedName==null?profile:(pinnedName=="Gemini"?null:ProfileFor(pinnedName));
-        if(skin!=selectedPortrait){
-            var image=skin==null?null:ReadImage(skin.Image);
-            idleImage=image??defaultImage;
-            pressedImage=image==null?defaultPressedImage:ReadPressedImage(skin.Image,image);
-            SetPressed(isPressed);
-            portrait.Stretch=image==null?defaultStretch:Stretch.Uniform;
-            selectedPortrait=skin;
+        CustomSkinInfo customSkin=null;
+        if(!string.IsNullOrWhiteSpace(pinnedName) && pinnedName.StartsWith(CustomSkinInfo.IdPrefix,StringComparison.OrdinalIgnoreCase))
+            customSkins.TryGetValue(pinnedName,out customSkin);
+        if(customSkin!=null){
+            if(!string.Equals(selectedCustomKey,customSkin.Key,StringComparison.OrdinalIgnoreCase)){
+                ImageSource cIdle,cPressed;
+                if(TryLoadCustomImages(customSkin,out cIdle,out cPressed)){
+                    idleImage=cIdle;
+                    pressedImage=cPressed??cIdle;
+                    SetPressed(isPressed);
+                    portrait.Stretch=Stretch.Uniform;
+                    selectedCustomKey=customSkin.Key;
+                    selectedPortrait=null;
+                }else{
+                    customSkin=null;
+                }
+            }
+        }
+        if(customSkin==null){
+            var skin=pinnedName==null?profile:(pinnedName=="Gemini"?null:ProfileFor(pinnedName));
+            if(selectedCustomKey!=null || skin!=selectedPortrait){
+                var image=skin==null?null:ReadImage(skin.Image);
+                idleImage=image??defaultImage;
+                pressedImage=image==null?defaultPressedImage:ReadPressedImage(skin.Image,image);
+                SetPressed(isPressed);
+                portrait.Stretch=image==null?defaultStretch:Stretch.Uniform;
+                selectedPortrait=skin;
+                selectedCustomKey=null;
+            }
         }
         if(profile!=selected){
             ClickSoundPath=(profile==null?null:AssetPath(profile.ClickSound,".wav"))??defaultSound;

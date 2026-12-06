@@ -502,4 +502,86 @@ internal sealed class BalanceCard : StackPanel {
         list.UpdateCountdowns(DateTimeOffset.UtcNow);
         return list;
     }
+
+    internal static BalanceCard BuildSessionBoard(int activeTurns,List<MultiSession.WindowEntry> windows,Action<IntPtr> onActivate){
+        var card=new BalanceCard();
+        int waitingCount=windows==null?0:windows.Count(w=>w.WaitingApproval);
+        string header=waitingCount>0
+            ?string.Format("多任务聚合 · 待批 {0}",waitingCount)
+            :(activeTurns>1?string.Format("并行运行中 · {0} 任务",activeTurns):"多窗口状态");
+        var badgeRow=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
+        badgeRow.Children.Add(new Ellipse{
+            Width=5.5,Height=5.5,Fill=waitingCount>0?MidRing:UsageDeltaInk,
+            Margin=new Thickness(0,0,4,0),VerticalAlignment=VerticalAlignment.Center
+        });
+        badgeRow.Children.Add(new TextBlock{
+            Text=header,FontSize=10,FontWeight=FontWeights.Bold,
+            Foreground=waitingCount>0?WarnText:UsageDeltaInk,VerticalAlignment=VerticalAlignment.Center
+        });
+        card.Children.Add(new Border{
+            Background=waitingCount>0?BrushOf("#FFF7E6"):UsagePillBg,
+            BorderBrush=waitingCount>0?MidRing:UsagePillBorder,
+            BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(7),
+            Padding=new Thickness(7,1,8,1),HorizontalAlignment=HorizontalAlignment.Center,
+            Margin=new Thickness(0,0,0,4),Child=badgeRow
+        });
+        if(windows!=null && windows.Count>0){
+            int shown=0;
+            foreach(var win in windows){
+                if(shown>=3)break;
+                shown++;
+                var row=new DockPanel{LastChildFill=true};
+                var actionTag=new Border{
+                    Background=win.WaitingApproval?UsageDeltaInk:BrushOf("#EEF2FA"),
+                    CornerRadius=new CornerRadius(4),Padding=new Thickness(5,1,5,1),
+                    Margin=new Thickness(4,0,0,0),VerticalAlignment=VerticalAlignment.Center,
+                    Child=new TextBlock{
+                        Text=win.IsCurrent?"当前":"切窗",
+                        FontSize=9.5,FontWeight=FontWeights.Bold,
+                        Foreground=win.WaitingApproval?Brushes.White:TitleInk
+                    }
+                };
+                DockPanel.SetDock(actionTag,Dock.Right);
+                row.Children.Add(actionTag);
+                var dot=new Ellipse{
+                    Width=5,Height=5,
+                    Fill=win.WaitingApproval?LowRing:(win.IsCurrent?HighRing:MutedInk),
+                    Margin=new Thickness(0,0,4,0),VerticalAlignment=VerticalAlignment.Center
+                };
+                DockPanel.SetDock(dot,Dock.Left);
+                row.Children.Add(dot);
+                row.Children.Add(new TextBlock{
+                    Text=string.IsNullOrWhiteSpace(win.Title)?"Antigravity 窗口":win.Title,
+                    FontSize=10.5,FontWeight=win.WaitingApproval?FontWeights.Bold:FontWeights.SemiBold,
+                    Foreground=TitleInk,TextTrimming=TextTrimming.CharacterEllipsis,
+                    VerticalAlignment=VerticalAlignment.Center
+                });
+                var itemBorder=new Border{
+                    Background=win.WaitingApproval?BrushOf("#FFF7E6"):BrushOf("#F5F7FC"),
+                    BorderBrush=win.WaitingApproval?MidRing:HairlineInk,
+                    BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),
+                    Padding=new Thickness(5,2.5,5,2.5),Margin=new Thickness(0,0,0,2.5),
+                    Cursor=System.Windows.Input.Cursors.Hand,Child=row
+                };
+                IntPtr targetHwnd=win.Handle;
+                itemBorder.MouseLeftButtonUp+=(s,e)=>{
+                    e.Handled=true;
+                    if(onActivate!=null)onActivate(targetHwnd);
+                };
+                card.Children.Add(itemBorder);
+            }
+            if(windows.Count>shown){
+                card.Children.Add(new TextBlock{
+                    Text=string.Format("另有 {0} 个窗口运行中",windows.Count-shown),
+                    FontSize=9.5,Foreground=MutedInk,TextAlignment=TextAlignment.Center
+                });
+            }
+        }else{
+            card.Children.Add(new TextBlock{
+                Text=activeTurns>0?string.Format("当前有 {0} 个对话正在后台执行",activeTurns):"所有会话均已空闲",
+                FontSize=11,Foreground=BodyInk,TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap
+            });
+        }
+        return card;
+    }
 }

@@ -2,7 +2,7 @@
 
 **Antigravity Catgirl Quota Plugin** · Windows x64
 
-一只住在 Google Antigravity 桌面窗口边缘的猫猫。点它就能在气泡中查看套餐的五小时和每周剩余额度（支持开关显示 Claude / GPT 等全部模型分组）、单轮对话消耗与重置倒计时，右键可打开「用量账本与趋势」查看近 7 天消耗柱状图与模型耗额排行；拖动换边时支持二维纸片翻转动画，AI 干活时轻轻呼吸陪伴，需要审批或额度满血回满时会在 Windows 右下角弹出原生通知，还支持 Agent 通过 MCP 主动让猫猫报喜或读取余额。
+一只住在 Google Antigravity 桌面窗口边缘的猫猫。点它就能在气泡中查看套餐的五小时和每周剩余额度（支持开关显示 Claude / GPT 等全部模型分组）、单轮对话消耗与重置倒计时，右键可打开「用量账本与趋势」查看近 7 天消耗柱状图与模型耗额排行；支持**底边猫耳迷你探头模式**、**零门槛自定义 PNG 皮肤包（自动 Alpha 裁切）**、**多会话并发感知与待审批窗口一键切窗**以及**统一深浅设置中心**；拖动换边支持二维纸片翻转动画，AI 干活时轻轻呼吸陪伴，需要审批或额度满血回满时在 Windows 右下角弹出原生通知，还支持 Agent 通过 MCP 主动让猫猫报喜或读取余额。
 
 ![Gemini 猫猫显示套餐额度、Carbon 猫猫说出语录；图中使用演示数据](docs/preview.png)
 
@@ -29,8 +29,8 @@ agy plugin list --json
 也可以下载 Release 中的 Windows x64 ZIP 和同名 `.sha256` 文件。用下面的命令计算 ZIP 的 SHA-256，与校验文件中的值比对，再解压到一个新文件夹并安装：
 
 ```powershell
-Get-FileHash .\antigravity-catgirl-quota-plugin-0.6.0-windows-x64.zip -Algorithm SHA256
-Expand-Archive .\antigravity-catgirl-quota-plugin-0.6.0-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
+Get-FileHash .\antigravity-catgirl-quota-plugin-0.7.0-windows-x64.zip -Algorithm SHA256
+Expand-Archive .\antigravity-catgirl-quota-plugin-0.7.0-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
 agy plugin install .\antigravity-catgirl-quota-plugin
 ```
 
@@ -43,12 +43,13 @@ agy plugin install .\antigravity-catgirl-quota-plugin
 | 左键点猫猫 | 弹出矢量思考气泡显示额度和重置倒计时（圆角进度环按余量自动分色：充足绿、`15%～40%` 琥珀黄、`<15%` 珊瑚红胶囊预警）。再点收起，空闲 5 秒自动收起。 |
 | 手动收起额度后，1 秒内再点 | 随机说一句语录。点击猫猫可收起语录，空闲 5 秒也会自动收起。语录收起后，下次点击猫猫显示额度。语录按内容避重，右键可以添加或删除。 |
 | 拖动猫猫并松手 | 吸附到最近的窗口边缘，切换左右朝向时播放二维竖轴纸片翻转动画，并自动记住停靠位置。 |
-| 右键 → 角色形象 | 跟随当前模型（切模型自动换装并轻弹跳），或固定为 Gemini、Hydrogen、Carbon、Argon（子菜单含迷你猫猫头像）。 |
+| 右键 → 角色形象 | 跟随当前模型（切模型自动换装并轻弹跳），或固定为 Gemini、Hydrogen、Carbon、Argon 及已导入的社区自定义 PNG 皮肤（子菜单含迷你圆形头像）。 |
+| 右键 → 边缘迷你探头 | 开启后空闲时猫猫贴紧底边缩回只露猫耳与额头，旁边附带微型三色配额胶囊，绝不遮挡代码与输入框；鼠标移入或收到消息时丝滑展开。 |
 | 右键 → 用量账本与趋势 | 打开本地配额消耗账本，查看今日／近 7 天／全部累计消耗 KPI、近 7 天消耗趋势柱状图（默认按每周额度展示，支持一键切换五小时额度）、模型耗额排行与近期每轮明细，结算后自动实时刷新并跟随深浅主题。 |
 | 右键 → 显示全部模型额度 | 开关是否同时展示与统计非 Gemini（如 Claude / GPT）模型分组额度，联动影响气泡余额、单轮消耗、回满监测与 MCP 工具。 |
-| 右键 → 自定义音效 | 分别为按下和松开选取 WAV、MP3 或 M4A。留空的一侧静音，也可以恢复默认的小黄鸭点按声；未引用的旧转码 WAV 会在加载或保存时自动清理。 |
-| 右键 → 提醒与联动 | 分别开关「额度回满弹窗提醒」「审批提示音与后台通知」「干活呼吸与状态角标」，并提供「测试右下角提醒」一键体验原生 Windows 通知。 |
-| 右键 → 缩放／关闭猫猫 | 缩放范围为 50%～200%，自动保存偏好。关闭只对本次运行生效，重启反重力后会再次显示。 |
+| 右键 → 设置中心… | 打开深浅自适应统一设置面板，集中管理缩放（50%～200%）、左右换边停靠、迷你探头、一键导入透明 PNG 自定义皮肤、多会话并发审批开关、回满与审批提醒、内置提示音试听以及自定义音效与随机语录。 |
+| 点击头顶并发／待批角标 | 多任务并行（`N 任务`）或后台窗口等待批准（`待批 N`）时，点角标展开多会话聚合气泡，点击条目一键切到对应 Antigravity 窗口。 |
+| 右键 → 关闭猫猫 | 仅对本次运行生效，重启 Antigravity 后会再次显示。 |
 
 ### 额度、工作搭档联动与本地数据
 
@@ -58,7 +59,7 @@ agy plugin install .\antigravity-catgirl-quota-plugin
 - **工作搭档与 MCP 工具**：插件向 Antigravity 暴露 `mascot_say`（让猫猫弹出「搭档播报」气泡，可选播轻提示音或发 Windows 右下角通知）和 `get_quota_summary`（读取当前五小时与每周余量及重置时间，可选 `includeAllModels` 覆盖菜单设置）两个 MCP 工具。AI 干活期间猫猫会以低开销 8 FPS 轻呼吸并亮起三点状态角标，回合结束时轻弹跳；前台等待审批时播放轻提示音，切屏后台等待审批时弹出 Windows 右下角通知（点击返回主窗口）。
 - **额度满血回满提醒**：当五小时或每周额度低于 100% 时本地记录重置时间，即便窗口最小化也会在到达重置点后按退避间隔后台探测，恢复至 100% 时立即在右下角弹出 Windows 原生通知（前台同步弹出「满血复活」气泡）。
 
-挂件会自动监测并恢复长时间运行、休眠唤醒、锁屏解锁或显示器切换后的子窗口层级与输入状态，并通过立绘 `BitmapCache`、自适应空闲 UIA 退避与非阻塞 WinRT 通知保持低 CPU 与内存占用。形象选择（`appearance.txt`）、缩放与停靠位置（`layout.txt`）、提醒与模型显示开关（`alerts.txt`）、回满监测状态（`refill-watch.txt`）、配额消耗账本（`history.jsonl`）、个人语录（`quotes.txt`）、导入的声音（`sounds\`）和临时轮次状态保存在 `%LOCALAPPDATA%\QuotaBuddy`。轮次记录使用会话标识和额度快照。账户授权字段仅用于本机的配额请求。
+挂件会自动监测并恢复长时间运行、休眠唤醒、锁屏解锁或显示器切换后的子窗口层级与输入状态，并通过立绘 `BitmapCache`、自适应空闲 UIA 退避与非阻塞 WinRT 通知保持低 CPU 与内存占用。形象选择（`appearance.txt`）、缩放与停靠位置（`layout.txt`）、提醒与模式开关（`alerts.txt`）、回满监测状态（`refill-watch.txt`）、配额消耗账本（`history.jsonl`）、个人语录（`quotes.txt`）、导入的声音（`sounds\`）、自定义皮肤包（`skins\`）和临时轮次状态保存在 `%LOCALAPPDATA%\QuotaBuddy`。轮次记录使用会话标识和额度快照。账户授权字段仅用于本机的配额请求。
 
 ## 开发与发布
 
@@ -81,7 +82,10 @@ agy plugin validate --strict .
 
 ## 替换角色图
 
-默认角色使用随包的蓝发猫耳小人，人物通过 `assets\character.clip` 轮廓从原稿 `assets\character-sheet.png` 裁切显示；思考气泡则采用纯 WPF 矢量绘制，任意缩放与贴左翻转都清晰锐利。如需只替换人物，可将透明 PNG 放在已安装插件的 `assets\mascot.png`，下次加载插件生效。
+默认角色使用随包的蓝发猫耳小人，人物通过 `assets\character.clip` 轮廓从原稿 `assets\character-sheet.png` 裁切显示；思考气泡则采用纯 WPF 矢量绘制，任意缩放与贴左翻转都清晰锐利。
+
+- **零门槛自定义 PNG 皮肤包（推荐）**：右键打开「设置中心… → 皮肤与导入」，点击「＋ 导入 PNG 皮肤…」选择任意透明 PNG（若同目录存在同名 `.pressed.png` 会自动配对按压表情），插件会自动识别 Alpha 透明边界并紧密裁切、保存到 `%LOCALAPPDATA%\QuotaBuddy\skins\` 并自动生成 `skin.json`。也可以直接把透明 PNG 或包含 `skin.json` 的皮肤文件夹放入该目录，支持中文文件名。
+- **覆盖内置默认角色**：如需直接替换随包默认人物，也可将透明 PNG 放在已安装插件的 `assets\mascot.png`，下次加载插件生效。
 
 ### 模型角色和左键音效
 

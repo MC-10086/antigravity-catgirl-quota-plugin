@@ -14,9 +14,13 @@ internal class EditorWindow : Window {
         Resources.MergedDictionaries.Add(theme);
         SetResourceReference(BackgroundProperty,"EditorCanvas");
         SetResourceReference(ForegroundProperty,"MenuInk");
-        SourceInitialized+=(s,e)=>{
-            int value=dark?1:0;
-            DwmSetWindowAttribute(new WindowInteropHelper(this).Handle,20,ref value,sizeof(int));
-        };
+        SourceInitialized+=(s,e)=>RefreshTitleBarTheme(dark);
+    }
+    internal void RefreshTitleBarTheme(bool dark){
+        if(SystemParameters.HighContrast)return;
+        var hwnd=new WindowInteropHelper(this).Handle;
+        if(hwnd==IntPtr.Zero)return;
+        int value=dark?1:0;
+        DwmSetWindowAttribute(hwnd,20,ref value,sizeof(int));
     }
 }

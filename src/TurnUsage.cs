@@ -345,10 +345,13 @@ internal static class TurnUsage {
         }catch(IOException){}catch(UnauthorizedAccessException){}
         return null;
     }
-    internal static bool HasActiveTurn(){return HasActiveTurn(Folder,DateTime.UtcNow,-1);}
-    internal static bool HasActiveTurn(string folder,DateTime utcNow,int currentServerPid=0){
+    internal static bool HasActiveTurn(){return CountActiveTurns(Folder,DateTime.UtcNow,-1)>0;}
+    internal static bool HasActiveTurn(string folder,DateTime utcNow,int currentServerPid=0){return CountActiveTurns(folder,utcNow,currentServerPid)>0;}
+    internal static int CountActiveTurns(){return CountActiveTurns(Folder,DateTime.UtcNow,-1);}
+    internal static int CountActiveTurns(string folder,DateTime utcNow,int currentServerPid=0){
+        int count=0;
         try{
-            if(!Directory.Exists(folder))return false;
+            if(!Directory.Exists(folder))return 0;
             var maxCutoff=utcNow.Subtract(WaitingActiveWindow);
             JavaScriptSerializer json=null;
             int resolvedPid=currentServerPid;
@@ -360,10 +363,10 @@ internal static class TurnUsage {
                 var turn=ReadTurn(path,json);
                 if(turn==null || turn.Closed)continue;
                 if(resolvedPid<0)resolvedPid=turn.ServerPid>0?CurrentServerPid(true):0;
-                if(IsTurnActive(turn,mtime,utcNow,resolvedPid))return true;
+                if(IsTurnActive(turn,mtime,utcNow,resolvedPid))count++;
             }
         }catch(IOException){}catch(UnauthorizedAccessException){}
-        return false;
+        return count;
     }
     internal static void EnqueueSay(SayRequest request){EnqueueSay(Folder,request);}
     internal static void EnqueueSay(string folder,SayRequest request){

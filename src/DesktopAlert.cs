@@ -18,6 +18,8 @@ internal sealed class AlertSettings {
     internal bool ApprovalAlert=true;
     internal bool WorkingPulse=true;
     internal bool ShowAllModels=false;
+    internal bool MiniPeek=false;
+    internal bool MultiSession=true;
 
     internal static AlertSettings Load(string path){
         var settings=new AlertSettings();
@@ -33,6 +35,8 @@ internal sealed class AlertSettings {
                 else if(key.Equals("approvalAlert",StringComparison.OrdinalIgnoreCase))settings.ApprovalAlert=enabled;
                 else if(key.Equals("workingPulse",StringComparison.OrdinalIgnoreCase))settings.WorkingPulse=enabled;
                 else if(key.Equals("showAllModels",StringComparison.OrdinalIgnoreCase))settings.ShowAllModels=enabled;
+                else if(key.Equals("miniPeek",StringComparison.OrdinalIgnoreCase))settings.MiniPeek=enabled;
+                else if(key.Equals("multiSession",StringComparison.OrdinalIgnoreCase))settings.MultiSession=enabled;
             }
         }catch(IOException){}catch(UnauthorizedAccessException){}
         return settings;
@@ -40,8 +44,8 @@ internal sealed class AlertSettings {
 
     internal void Save(string path){
         if(string.IsNullOrEmpty(path))return;
-        string content=string.Format("refillToast={0}\r\napprovalAlert={1}\r\nworkingPulse={2}\r\nshowAllModels={3}\r\n",
-            RefillToast?1:0,ApprovalAlert?1:0,WorkingPulse?1:0,ShowAllModels?1:0);
+        string content=string.Format("refillToast={0}\r\napprovalAlert={1}\r\nworkingPulse={2}\r\nshowAllModels={3}\r\nminiPeek={4}\r\nmultiSession={5}\r\n",
+            RefillToast?1:0,ApprovalAlert?1:0,WorkingPulse?1:0,ShowAllModels?1:0,MiniPeek?1:0,MultiSession?1:0);
         string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
             Directory.CreateDirectory(Path.GetDirectoryName(path));

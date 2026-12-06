@@ -1,6 +1,6 @@
 # 反重力猫猫插件维护交接报告
 
-**Antigravity Catgirl Quota Plugin** 面向 Windows x64 版 Antigravity 桌面应用。本报告对应 `v0.6.0`。仓库根目录就是插件根目录，Git 中随源码提交可执行文件，Agent 可以直接通过仓库 HTTPS 地址安装。
+**Antigravity Catgirl Quota Plugin** 面向 Windows x64 版 Antigravity 桌面应用。本报告对应 `v0.7.0`。仓库根目录就是插件根目录，Git 中随源码提交可执行文件，Agent 可以直接通过仓库 HTTPS 地址安装。
 
 ## 接手时先核对版本和标识
 
@@ -8,15 +8,16 @@
 | --- | --- |
 | 对外标识 | 仓库目录、`plugin.json` 的 `name`、MCP 的 `serverInfo.name` 和 ZIP 前缀均为 `antigravity-catgirl-quota-plugin`。 |
 | 旧版迁移 | `v0.3.35` 及更早版本的标识为 `quota-buddy`。先用 `agy plugin list --json` 检查；若旧版已启用，执行 `agy plugin disable quota-buddy`，再安装新版。从托盘退出并重开宿主，确保旧进程退出。 |
-| 用户设置 | `%LOCALAPPDATA%\QuotaBuddy` 仍是数据目录。`appearance.txt` 存固定形象，`layout.txt` 存缩放比例与停靠边位置，`alerts.txt` 存提醒与全部模型显示开关，`refill-watch.txt` 存回满监测状态，`history.jsonl` 存配额消耗账本，`quotes.txt` 及迁移标记存语录，`sounds\` 存自定义音效，`turns-<Windows 会话号>\` 存临时轮次状态与跨进程 `.say` 中继。升级时保留这些文件。 |
+| 用户设置 | `%LOCALAPPDATA%\QuotaBuddy` 仍是数据目录。`appearance.txt` 存固定形象（含 `custom:<id>` 自定义皮肤），`layout.txt` 存缩放比例与停靠边位置，`alerts.txt` 存提醒、全部模型显示、迷你探头与多会话感知开关，`refill-watch.txt` 存回满监测状态，`history.jsonl` 存配额消耗账本，`quotes.txt` 及迁移标记存语录，`sounds\` 存自定义音效，`skins\` 存社区自定义 PNG 皮肤包，`turns-<Windows 会话号>\` 存临时轮次状态与跨进程 `.say` 中继。升级时保留这些文件。 |
 | 构建产物 | `scripts/QuotaBuddy.exe` 供 MCP 和两个钩子共用，编译额外引用 `Windows.Data.winmd` / `Windows.UI.winmd` 以支持原生 Toast。改动源码后，提交发布脚本重新构建的程序。 |
 
 ## 从界面现象找到代码
 
 | 现象 | 先看这里 |
 | --- | --- |
-| 猫猫消失、遮住托盘菜单、长时运行后点不了、卡顿、拖动错位或切边翻转异常 | `Widget.cs` 负责查找宿主、挂载 Windows 子窗口、Z-Order/禁用/唤醒自愈、自适应 UIA 轮询、立绘 `BitmapCache`、8 FPS 对齐呼吸动画、二维竖轴纸片翻转（`FlipPortrait`）与非宿主 PID 缓存；`EdgeDock.cs` 负责吸附、左右朝向与 `layout.txt` 状态恢复。思考气泡由 `Widget.BuildVectorBubble` 纯矢量绘制，左侧气泡由 `EdgeDock.PlaceBubble` 选位，`Widget.FaceBubble` 调整外框方向和文字位置。 |
-| 切换模型后没有换装，或挤眼图不匹配 | `ModelSelectorEvents.cs` 监听模型选择器（不带 `CacheRequest` 避免全树 COM 属性风暴），`ApprovalPrompt.cs` 读取辅助功能控件，`MascotMedia.cs` 根据 `assets/mascots.json` 选择人物和按下图（支持 `Low/Medium/High/XHigh/Minimal/Max` 后缀）。先检查是否固定了某个角色。`MediaAudit.cs` 核对两种表情的肩膀、衣服和背景透明度。 |
+| 猫猫消失、遮住托盘菜单、长时运行后点不了、卡顿、拖动错位、迷你探头异常或切边翻转异常 | `Widget.cs` 负责查找宿主、挂载 Windows 子窗口、Z-Order/禁用/唤醒自愈、自适应 UIA 轮询、立绘 `BitmapCache`、8 FPS 对齐呼吸动画、二维竖轴纸片翻转（`FlipPortrait`）、底边猫耳迷你探头（`UpdateMiniPeekVisual`、`miniTargetY`、`workingBadgeOffset`、`miniQuotaPill`）与非宿主 PID 缓存；`EdgeDock.cs` 负责吸附、左右朝向与 `layout.txt` 状态恢复。思考气泡由 `Widget.BuildVectorBubble` 纯矢量绘制，左侧气泡由 `EdgeDock.PlaceBubble` 选位，`Widget.FaceBubble` 调整外框方向和文字位置。 |
+| 切换模型后没有换装、挤眼图不匹配或自定义 PNG 皮肤异常 | `ModelSelectorEvents.cs` 监听模型选择器（不带 `CacheRequest` 避免全树 COM 属性风暴），`ApprovalPrompt.cs` 读取辅助功能控件，`MascotMedia.cs` 根据 `assets/mascots.json` 选择内置人物和按下图（支持 `Low/Medium/High/XHigh/Minimal/Max` 后缀）并统一调度 `custom:<id>` 自定义皮肤；`CustomSkins.cs` 负责 `%LOCALAPPDATA%\QuotaBuddy\skins\` 扫描、20 MB 上限保护、`<= 512px` 规范缩放、同画布联合 Alpha 包围盒裁切（`LoadPairAligned`）及 `96px` 轻量菜单缩略图。先检查是否固定了某个角色。`MediaAudit.cs` 核对内置两种表情的肩膀、衣服和背景透明度。 |
+| 多会话并发计数、审批聚合切窗或设置中心异常 | `TurnUsage.CountActiveTurns()` 统计当前活跃运行会话数；`MultiSession.cs` 负责同会话 Antigravity 顶层窗口枚举、标题精简、最多 4 个后台可见窗口的审批探测与窗口句柄激活；`BalanceCard.BuildSessionBoard` 渲染可点击切窗的聚合气泡。`SettingsWindow.cs` 继承 `EditorWindow`（支持 `RefreshTitleBarTheme` 同步 DWM 深浅标题栏），收敛外观/停靠、皮肤导入、提醒开关与音效/语录入口。 |
 | 余额显示异常、单轮消耗重复弹窗、误报并行或账本趋势异常 | `Quota.cs` 通过存活 `language_server` 验证本机服务并按 `showAllModels` 解析分组额度，`BalanceCard.cs` 绘制配额卡片与无边框双色进度环消耗卡。`TurnUsage.cs` 处理 `PreInvocation` 和 `Stop`（仅在 `fullyIdle` 时发一次最终通知并写账本，按 `ServerPid` 与 5 分钟活跃窗防残留误报并行），并在结算后通过 `BalanceChanged` 触发 `Widget.InvalidateSettledBalance` 同步刷新余额与已打开的账本。`UsageHistory.cs` 负责 JSONL 账本读写、64 KB transcript 尾窗模型归因及 384 KB 水位自压缩；`UsageWindow.cs` 负责今日／近 7 天／全部 KPI、近 7 天趋势图（默认每周额度，可切五小时）、模型排行与每轮明细。 |
 | 右下角 Windows 弹窗、回满提醒或 MCP 工具异常 | `DesktopAlert.cs` 负责异步 WinRT 原生 Toast（HKCU 注册 `AntigravityCatgirl.QuotaBuddy` 并回退 `electron.app.Antigravity`）与 48kHz 内存提示音；`RefillMonitor.cs` 管理 `<100% → 100%` 状态持久化与退避探测；`Program.cs` 暴露 `mascot_say` 和 `get_quota_summary` MCP 工具。 |
 | 语录重复、自动收起后触发语录 | `Widget.cs` 只在手动关闭额度气泡后开启 1 秒窗口。点击猫猫只收起当前语录。语录手动或自动收起后，下次点击显示额度。`QuoteBook.cs` 按文本内容避重。只有一种语录时隔一次抽取再说。 |
@@ -24,6 +25,7 @@
 
 ## 最近审计与回归覆盖
 
+- `tests/V07Audit.cs` 覆盖自定义 PNG 皮肤导入与联合 Alpha 包围盒对齐、散放中文名 PNG 识别与路径穿越拦截、底边猫耳迷你探头（贴底裁切、忙碌角标下移、悬停展开、非底边抑制裁切）、多会话并发计数与聚合气泡切窗、关闭多会话自动清零及 `SettingsWindow` 全 4 页实时联动。
 - `tests/LedgerAudit.cs` 覆盖多模型分组开关、`RefillMonitor` 第三方周期桶过滤、transcript 尾窗模型提取（忽略转义 JSON）、JSONL 384 KB 水位压缩、多周期聚合与 `UsageWindow` 趋势切换（默认每周额度 / 五小时）、实时刷新及深浅主题切换。
 - `tests/CompanionAudit.cs` 覆盖 Toast XML 转义与代理项过滤、48kHz 提示音生成、`AlertSettings` 持久化、`RefillMonitor` 跨重启回满与退避防循环、MCP 工具参数与 Emoji 截断校验、`.say` 中继、双色环布局及 `Widget` 联动与宿主销毁清理。
 - 两个动作选择同一文件时共享一份本地 WAV，加载/保存时自动清理孤立 GUID WAV、保留无关文件并在配置读锁异常时保护既有音频。对应用例在 `tests/SoundAudit.cs`。

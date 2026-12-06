@@ -1,0 +1,400 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Microsoft.Win32;
+
+internal sealed class SettingsHost {
+    internal Func<double> GetZoom;
+    internal Action<double> SetZoom;
+    internal Action CommitZoom;
+    internal Func<bool> IsLeftDock;
+    internal Action<bool> SetLeftDock;
+    internal Func<string> GetPinnedSkin;
+    internal Action<string> SelectSkin;
+    internal Func<List<CustomSkinInfo>> GetCustomSkins;
+    internal Func<string,string,string,CustomSkinInfo> ImportSkin;
+    internal Func<string,bool> DeleteSkin;
+    internal Action OpenSkinsFolder;
+    internal Func<AlertSettings> GetAlerts;
+    internal Action<AlertSettings> ApplyAlerts;
+    internal Action OpenUsage;
+    internal Action OpenQuotes;
+    internal Action OpenSounds;
+    internal Action TestToast;
+    internal Action<ChimeKind> PreviewChime;
+}
+
+internal sealed class SettingsWindow : EditorWindow {
+    readonly SettingsHost host;
+    readonly List<Button> navButtons=new List<Button>();
+    readonly List<UIElement> panes=new List<UIElement>();
+    readonly Slider zoomSlider;
+    readonly TextBlock zoomLabel;
+    readonly Button btnLeft,btnRight;
+    readonly CheckBox chkMiniPeek,chkShowAll,chkRefill,chkApproval,chkWorking,chkMultiSession;
+    readonly StackPanel skinListPanel=new StackPanel();
+    readonly TextBlock skinStatus=new TextBlock{FontSize=12,Margin=new Thickness(0,6,0,0),TextWrapping=TextWrapping.Wrap};
+    bool syncing;
+    int activeTab;
+
+    internal SettingsWindow(SettingsHost host,ResourceDictionary theme,bool dark) : base(theme,dark) {
+        this.host=host;
+        Title="反重力猫猫 · 设置中心";
+        Width=660;Height=470;MinWidth=580;MinHeight=410;
+        ResizeMode=ResizeMode.CanResizeWithGrip;
+        ShowInTaskbar=true;
+
+        var root=new DockPanel{LastChildFill=true};
+
+        // Top Header
+        var header=new Border{
+            Padding=new Thickness(18,12,18,12),
+            BorderThickness=new Thickness(0,0,0,1)
+        };
+        if(!SystemParameters.HighContrast){
+            header.SetResourceReference(Border.BackgroundProperty,"MenuSurface");
+            header.SetResourceReference(Border.BorderBrushProperty,"MenuSeparator");
+        }
+        var headerDock=new DockPanel{LastChildFill=true};
+        var versionTag=new TextBlock{Text="v0.7.0 · 修改实时生效",FontSize=12,VerticalAlignment=VerticalAlignment.Center};
+        if(!SystemParameters.HighContrast)versionTag.SetResourceReference(TextBlock.ForegroundProperty,"MenuMuted");
+        DockPanel.SetDock(versionTag,Dock.Right);
+        headerDock.Children.Add(versionTag);
+        var titleStack=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+        var spark=new TextBlock{Text="✦",FontSize=15,FontWeight=FontWeights.Bold,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
+        if(!SystemParameters.HighContrast)spark.SetResourceReference(TextBlock.ForegroundProperty,"MenuAccent");
+        titleStack.Children.Add(spark);
+        titleStack.Children.Add(new TextBlock{Text="反重力猫猫 · 设置中心",FontSize=15,FontWeight=FontWeights.Bold,VerticalAlignment=VerticalAlignment.Center});
+        headerDock.Children.Add(titleStack);
+        header.Child=headerDock;
+        DockPanel.SetDock(header,Dock.Top);
+        root.Children.Add(header);
+
+        // Left Sidebar Navigation
+        var navBorder=new Border{
+            Width=146,Padding=new Thickness(10,12,10,12),
+            BorderThickness=new Thickness(0,0,1,0)
+        };
+        if(!SystemParameters.HighContrast){
+            navBorder.SetResourceReference(Border.BorderBrushProperty,"MenuSeparator");
+        }
+        var navStack=new StackPanel();
+        string[] navTitles=new[]{"外观与停靠","皮肤与导入","配额与提醒","音效与语录"};
+        for(int i=0;i<navTitles.Length;i++){
+            int idx=i;
+            var btn=new Button{
+                Content=navTitles[i],HorizontalContentAlignment=HorizontalAlignment.Left,
+                Padding=new Thickness(12,8,12,8),Margin=new Thickness(0,0,0,4),
+                FontSize=13,Cursor=System.Windows.Input.Cursors.Hand
+            };
+            if(!SystemParameters.HighContrast)btn.SetResourceReference(StyleProperty,"QuoteButton");
+            btn.Click+=(s,e)=>SelectTab(idx);
+            navButtons.Add(btn);
+            navStack.Children.Add(btn);
+        }
+        navBorder.Child=navStack;
+        DockPanel.SetDock(navBorder,Dock.Left);
+        root.Children.Add(navBorder);
+
+        // Right Content Area
+        var contentHost=new Grid{Margin=new Thickness(18,14,18,14)};
+
+        // Pane 0: General & Dock
+        var paneGeneral=new StackPanel();
+        zoomSlider=new Slider{
+            Minimum=50,Maximum=200,Value=100,Width=180,TickFrequency=5,SmallChange=5,LargeChange=10,
+            IsSnapToTickEnabled=true,IsMoveToPointEnabled=true,VerticalAlignment=VerticalAlignment.Center
+        };
+        if(!SystemParameters.HighContrast)zoomSlider.SetResourceReference(StyleProperty,"WidgetSlider");
+        zoomLabel=new TextBlock{Width=44,TextAlignment=TextAlignment.Right,VerticalAlignment=VerticalAlignment.Center,FontWeight=FontWeights.SemiBold};
+        zoomSlider.ValueChanged+=(s,e)=>{
+            zoomLabel.Text=string.Format("{0:0}%",zoomSlider.Value);
+            if(!syncing && host.SetZoom!=null)host.SetZoom(zoomSlider.Value);
+        };
+        zoomSlider.PreviewMouseLeftButtonUp+=(s,e)=>{if(host.CommitZoom!=null)host.CommitZoom();};
+        zoomSlider.KeyUp+=(s,e)=>{if(host.CommitZoom!=null)host.CommitZoom();};
+        Closed+=(s,e)=>{if(host.CommitZoom!=null)host.CommitZoom();};
+        var zoomCtrl=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+        zoomCtrl.Children.Add(zoomSlider);zoomCtrl.Children.Add(zoomLabel);
+        paneGeneral.Children.Add(MakeSettingRow("猫猫缩放比例","实时调整尺寸并记忆到本机布局",zoomCtrl));
+
+        btnLeft=MakeActionButton("左侧停靠",false,()=>SetDockSide(true));
+        btnRight=MakeActionButton("右侧停靠",false,()=>SetDockSide(false));
+        btnRight.Margin=new Thickness(6,0,0,0);
+        var dockCtrl=new StackPanel{Orientation=Orientation.Horizontal};
+        dockCtrl.Children.Add(btnLeft);dockCtrl.Children.Add(btnRight);
+        paneGeneral.Children.Add(MakeSettingRow("窗口停靠边缘","切换左右边缘时触发 280ms 二维纸片翻转",dockCtrl));
+
+        chkMiniPeek=MakeCheckBox("开启边缘迷你探头模式（底边猫耳）",()=>PushAlerts());
+        paneGeneral.Children.Add(MakeCheckCard(chkMiniPeek,"空闲时猫猫顺着窗口底边缩回只露猫耳与微型配额环，绝不挡代码；鼠标移入或收到消息时丝滑展开。"));
+
+        var openLedgerBtn=MakeActionButton("打开用量账本与趋势…",true,()=>{if(host.OpenUsage!=null)host.OpenUsage();});
+        openLedgerBtn.Margin=new Thickness(0,12,0,0);
+        openLedgerBtn.HorizontalAlignment=HorizontalAlignment.Left;
+        paneGeneral.Children.Add(openLedgerBtn);
+        panes.Add(WrapScroll(paneGeneral));
+
+        // Pane 1: Skins & Zero-Clip Import
+        var paneSkins=new StackPanel();
+        var skinActions=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,0,0,10)};
+        var importBtn=MakeActionButton("＋ 导入 PNG 皮肤…",true,ImportPngSkin);
+        var folderBtn=MakeActionButton("打开皮肤目录",false,()=>{if(host.OpenSkinsFolder!=null)host.OpenSkinsFolder();});
+        folderBtn.Margin=new Thickness(8,0,0,0);
+        skinActions.Children.Add(importBtn);skinActions.Children.Add(folderBtn);
+        paneSkins.Children.Add(skinActions);
+        var skinHint=new TextBlock{
+            Text="支持直接导入任意透明 PNG（无需手写 .clip），自动识别 Alpha 透明边界并紧贴窗口角落。",
+            FontSize=12,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,8)
+        };
+        if(!SystemParameters.HighContrast)skinHint.SetResourceReference(TextBlock.ForegroundProperty,"MenuMuted");
+        paneSkins.Children.Add(skinHint);
+        paneSkins.Children.Add(skinListPanel);
+        if(!SystemParameters.HighContrast)skinStatus.SetResourceReference(TextBlock.ForegroundProperty,"MenuMuted");
+        paneSkins.Children.Add(skinStatus);
+        panes.Add(WrapScroll(paneSkins));
+
+        // Pane 2: Quota & Alerts
+        var paneAlerts=new StackPanel();
+        chkShowAll=MakeCheckBox("显示全部模型额度（含 Claude / GPT 等分组）",()=>PushAlerts());
+        chkRefill=MakeCheckBox("额度 100% 满血回满弹窗提醒（含后台退避探测）",()=>PushAlerts());
+        chkApproval=MakeCheckBox("审批提示音与后台 Windows 原生通知",()=>PushAlerts());
+        chkWorking=MakeCheckBox("AI 干活呼吸动画与头顶状态角标",()=>PushAlerts());
+        chkMultiSession=MakeCheckBox("多会话并发计数与待审批窗口聚合切窗",()=>PushAlerts());
+        paneAlerts.Children.Add(MakeCheckCard(chkShowAll,"关闭时仅聚焦当前账户 Gemini 套餐额度；开启后同步展示第三方模型额度。"));
+        paneAlerts.Children.Add(MakeCheckCard(chkRefill,"额度消耗后后台低频监测重置，满血瞬间弹原生通知并支持一键切回。"));
+        paneAlerts.Children.Add(MakeCheckCard(chkApproval,"前台播放柔和轻音，切到其他软件时改为 Windows 通知中心提醒。"));
+        paneAlerts.Children.Add(MakeCheckCard(chkWorking,"对话运行中开启 8 FPS 轻呼吸，空闲时自动停止保持极低功耗。"));
+        paneAlerts.Children.Add(MakeCheckCard(chkMultiSession,"多个任务并行时在猫猫角标显示任务数，点击气泡中的待批项可一键切换窗口。"));
+        var testToastBtn=MakeActionButton("测试右下角提醒",false,()=>{if(host.TestToast!=null)host.TestToast();});
+        testToastBtn.Margin=new Thickness(0,8,0,0);
+        testToastBtn.HorizontalAlignment=HorizontalAlignment.Left;
+        paneAlerts.Children.Add(testToastBtn);
+        panes.Add(WrapScroll(paneAlerts));
+
+        // Pane 3: Audio & Quotes
+        var paneAudio=new StackPanel();
+        var chimeRow=new StackPanel{Orientation=Orientation.Horizontal};
+        var c1=MakeActionButton("▶ 搭档播报",false,()=>{if(host.PreviewChime!=null)host.PreviewChime(ChimeKind.Mascot);});
+        var c2=MakeActionButton("▶ 满血回满",false,()=>{if(host.PreviewChime!=null)host.PreviewChime(ChimeKind.Refill);});
+        var c3=MakeActionButton("▶ 审批提醒",false,()=>{if(host.PreviewChime!=null)host.PreviewChime(ChimeKind.Approval);});
+        c2.Margin=new Thickness(6,0,0,0);c3.Margin=new Thickness(6,0,0,0);
+        chimeRow.Children.Add(c1);chimeRow.Children.Add(c2);chimeRow.Children.Add(c3);
+        paneAudio.Children.Add(MakeSettingRow("内置轻提示音试听","柔和合成双/三音阶，不刺耳不打断工作",chimeRow));
+
+        var soundBtn=MakeActionButton("打开自定义音效管理…",false,()=>{if(host.OpenSounds!=null)host.OpenSounds();});
+        paneAudio.Children.Add(MakeSettingRow("点击 / 按压 / 拖拽音效","支持替换为你喜欢的本地 .wav 音效文件",soundBtn));
+
+        var quoteBtn=MakeActionButton("打开自动语录管理…",false,()=>{if(host.OpenQuotes!=null)host.OpenQuotes();});
+        paneAudio.Children.Add(MakeSettingRow("随机互动语录","连续点击猫猫时随机弹出的自定义台词",quoteBtn));
+        panes.Add(WrapScroll(paneAudio));
+
+        foreach(var p in panes)contentHost.Children.Add(p);
+        root.Children.Add(contentHost);
+        Content=root;
+
+        SyncFromHost();
+        SelectTab(0);
+    }
+
+    static ScrollViewer WrapScroll(UIElement content){
+        return new ScrollViewer{
+            Content=content,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled
+        };
+    }
+
+    Button MakeActionButton(string text,bool accent,Action onClick){
+        var btn=new Button{
+            Content=text,Padding=new Thickness(12,6,12,6),FontSize=12.5,
+            Cursor=System.Windows.Input.Cursors.Hand
+        };
+        if(!SystemParameters.HighContrast)btn.SetResourceReference(StyleProperty,accent?"QuoteAdd":"QuoteButton");
+        btn.Click+=(s,e)=>{if(onClick!=null)onClick();};
+        return btn;
+    }
+
+    CheckBox MakeCheckBox(string label,Action onChanged){
+        var chk=new CheckBox{
+            Content=label,FontSize=13,FontWeight=FontWeights.SemiBold,
+            VerticalContentAlignment=VerticalAlignment.Center
+        };
+        if(!SystemParameters.HighContrast)chk.SetResourceReference(Control.ForegroundProperty,"MenuInk");
+        chk.Checked+=(s,e)=>{if(!syncing && onChanged!=null)onChanged();};
+        chk.Unchecked+=(s,e)=>{if(!syncing && onChanged!=null)onChanged();};
+        return chk;
+    }
+
+    Border MakeSettingRow(string title,string subtitle,UIElement rightControl){
+        var card=new Border{
+            CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(1),
+            Padding=new Thickness(12,10,12,10),Margin=new Thickness(0,0,0,8)
+        };
+        if(!SystemParameters.HighContrast){
+            card.SetResourceReference(Border.BackgroundProperty,"MenuSurface");
+            card.SetResourceReference(Border.BorderBrushProperty,"MenuOutline");
+        }
+        var dock=new DockPanel{LastChildFill=true};
+        DockPanel.SetDock(rightControl,Dock.Right);
+        dock.Children.Add(rightControl);
+        var left=new StackPanel{Margin=new Thickness(0,0,12,0),VerticalAlignment=VerticalAlignment.Center};
+        left.Children.Add(new TextBlock{Text=title,FontSize=13,FontWeight=FontWeights.SemiBold});
+        var sub=new TextBlock{Text=subtitle,FontSize=11.5,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,2,0,0)};
+        if(!SystemParameters.HighContrast)sub.SetResourceReference(TextBlock.ForegroundProperty,"MenuMuted");
+        left.Children.Add(sub);
+        dock.Children.Add(left);
+        card.Child=dock;
+        return card;
+    }
+
+    Border MakeCheckCard(CheckBox chk,string subtitle){
+        var card=new Border{
+            CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(1),
+            Padding=new Thickness(12,9,12,9),Margin=new Thickness(0,0,0,8)
+        };
+        if(!SystemParameters.HighContrast){
+            card.SetResourceReference(Border.BackgroundProperty,"MenuSurface");
+            card.SetResourceReference(Border.BorderBrushProperty,"MenuOutline");
+        }
+        var stack=new StackPanel();
+        stack.Children.Add(chk);
+        var sub=new TextBlock{Text=subtitle,FontSize=11.5,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(20,3,0,0)};
+        if(!SystemParameters.HighContrast)sub.SetResourceReference(TextBlock.ForegroundProperty,"MenuMuted");
+        stack.Children.Add(sub);
+        card.Child=stack;
+        return card;
+    }
+
+    internal void SelectTab(int index){
+        activeTab=Math.Max(0,Math.Min(panes.Count-1,index));
+        for(int i=0;i<panes.Count;i++){
+            panes[i].Visibility=i==activeTab?Visibility.Visible:Visibility.Collapsed;
+            if(!SystemParameters.HighContrast){
+                navButtons[i].SetResourceReference(StyleProperty,i==activeTab?"QuoteAdd":"QuoteButton");
+            }
+        }
+        if(activeTab==1)RebuildSkinList();
+    }
+
+    void SetDockSide(bool left){
+        if(host.SetLeftDock!=null)host.SetLeftDock(left);
+        UpdateDockButtons();
+    }
+
+    void UpdateDockButtons(){
+        bool isLeft=host.IsLeftDock!=null && host.IsLeftDock();
+        if(!SystemParameters.HighContrast){
+            btnLeft.SetResourceReference(StyleProperty,isLeft?"QuoteAdd":"QuoteButton");
+            btnRight.SetResourceReference(StyleProperty,!isLeft?"QuoteAdd":"QuoteButton");
+        }
+    }
+
+    void PushAlerts(){
+        if(host.ApplyAlerts==null)return;
+        var next=new AlertSettings{
+            ShowAllModels=chkShowAll.IsChecked==true,
+            RefillToast=chkRefill.IsChecked==true,
+            ApprovalAlert=chkApproval.IsChecked==true,
+            WorkingPulse=chkWorking.IsChecked==true,
+            MiniPeek=chkMiniPeek.IsChecked==true,
+            MultiSession=chkMultiSession.IsChecked==true
+        };
+        host.ApplyAlerts(next);
+    }
+
+    internal void SyncFromHost(){
+        syncing=true;
+        try{
+            double z=host.GetZoom!=null?host.GetZoom():100;
+            zoomSlider.Value=Math.Min(200,Math.Max(50,z));
+            zoomLabel.Text=string.Format("{0:0}%",zoomSlider.Value);
+            UpdateDockButtons();
+            var a=host.GetAlerts!=null?(host.GetAlerts()??new AlertSettings()):new AlertSettings();
+            chkMiniPeek.IsChecked=a.MiniPeek;
+            chkShowAll.IsChecked=a.ShowAllModels;
+            chkRefill.IsChecked=a.RefillToast;
+            chkApproval.IsChecked=a.ApprovalAlert;
+            chkWorking.IsChecked=a.WorkingPulse;
+            chkMultiSession.IsChecked=a.MultiSession;
+            RebuildSkinList();
+        }finally{syncing=false;}
+    }
+
+    void RebuildSkinList(){
+        skinListPanel.Children.Clear();
+        string pinned=host.GetPinnedSkin!=null?host.GetPinnedSkin():null;
+        AddSkinRow(null,"跟随当前对话模型","内置 · 自动切换 Gemini / Hydrogen / Carbon / Argon",pinned==null,false,null);
+        foreach(string name in new[]{"Gemini","Hydrogen","Carbon","Argon"}){
+            AddSkinRow(name,name,"内置官方立绘",string.Equals(pinned,name,StringComparison.OrdinalIgnoreCase),false,null);
+        }
+        var customs=host.GetCustomSkins!=null?host.GetCustomSkins():new List<CustomSkinInfo>();
+        foreach(var c in customs){
+            string sub=c.PressedPath!=null?"自定义皮肤包 · 含按压表情（自动 Alpha 裁切）":"自定义 PNG · 自动 Alpha 裁切";
+            AddSkinRow(c.Key,c.Name,sub,string.Equals(pinned,c.Key,StringComparison.OrdinalIgnoreCase),true,c.Id);
+        }
+    }
+
+    void AddSkinRow(string key,string title,string subtitle,bool selected,bool canDelete,string customId){
+        var card=new Border{
+            CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(selected?1.5:1),
+            Padding=new Thickness(10,7,10,7),Margin=new Thickness(0,0,0,6)
+        };
+        if(!SystemParameters.HighContrast){
+            card.SetResourceReference(Border.BackgroundProperty,selected?"EditorSelected":"MenuSurface");
+            card.SetResourceReference(Border.BorderBrushProperty,selected?"MenuAccent":"MenuOutline");
+        }
+        var dock=new DockPanel{LastChildFill=true};
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+        var useBtn=MakeActionButton(selected?"当前使用":"切换",selected,()=>{
+            if(host.SelectSkin!=null)host.SelectSkin(key);
+            RebuildSkinList();
+        });
+        useBtn.IsEnabled=!selected;
+        actions.Children.Add(useBtn);
+        if(canDelete){
+            var delBtn=MakeActionButton("删除",false,()=>{
+                if(host.DeleteSkin!=null && host.DeleteSkin(customId)){
+                    skinStatus.Text="已移除自定义皮肤："+title;
+                    RebuildSkinList();
+                }
+            });
+            delBtn.Margin=new Thickness(6,0,0,0);
+            actions.Children.Add(delBtn);
+        }
+        DockPanel.SetDock(actions,Dock.Right);
+        dock.Children.Add(actions);
+
+        var info=new StackPanel{Margin=new Thickness(0,0,10,0),VerticalAlignment=VerticalAlignment.Center};
+        info.Children.Add(new TextBlock{Text=title,FontSize=13,FontWeight=FontWeights.SemiBold});
+        var sub=new TextBlock{Text=subtitle,FontSize=11.5,TextTrimming=TextTrimming.CharacterEllipsis};
+        if(!SystemParameters.HighContrast)sub.SetResourceReference(TextBlock.ForegroundProperty,"MenuMuted");
+        info.Children.Add(sub);
+        dock.Children.Add(info);
+        card.Child=dock;
+        skinListPanel.Children.Add(card);
+    }
+
+    void ImportPngSkin(){
+        var dlg=new OpenFileDialog{
+            Title="选择自定义猫猫待机图片（支持透明 PNG）",
+            Filter="PNG / 图片文件 (*.png;*.webp;*.bmp)|*.png;*.webp;*.bmp|所有文件 (*.*)|*.*"
+        };
+        if(dlg.ShowDialog(this)!=true)return;
+        string idlePath=dlg.FileName;
+        string pressedPath=null;
+        string sibPressed=Path.ChangeExtension(idlePath,".pressed.png");
+        if(File.Exists(sibPressed))pressedPath=sibPressed;
+        string defaultName=Path.GetFileNameWithoutExtension(idlePath);
+        CustomSkinInfo imported=host.ImportSkin!=null?host.ImportSkin(defaultName,idlePath,pressedPath):null;
+        if(imported==null){
+            skinStatus.Text="导入失败：请确认所选图片是 20MB 以内的有效透明 PNG/图片。";
+            return;
+        }
+        skinStatus.Text=string.Format("已导入并应用「{0}」（{1}×{2} → 自动裁切 {3}×{4}）",
+            imported.Name,imported.SourceWidth,imported.SourceHeight,imported.CroppedWidth,imported.CroppedHeight);
+        RebuildSkinList();
+    }
+}

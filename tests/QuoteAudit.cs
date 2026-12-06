@@ -48,8 +48,12 @@ internal static class QuoteAudit {
                 var book=(QuoteBook)field("quotes");
                 var defaults=new[]{"好模型...","爵士豪猫...","你叫谁北美豆包！","哈！","如何发明新的化学元素",revised,"哦猫猫...","？！老吴！？"};
                 Check(book.Lines.SequenceEqual(defaults),"Incorrect starter quotes");
-                var manage=cat.ContextMenu.Items.OfType<MenuItem>().Single(m=>Equals(m.Header,"管理自动语录"));
-                manage.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                var settingsItem=cat.ContextMenu.Items.OfType<MenuItem>().Single(m=>Equals(m.Header,"设置中心…"));
+                settingsItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                var sw=(SettingsWindow)field("settingsWindow");
+                sw.SelectTab(3);
+                t.GetMethod("OpenQuoteEditor",Private).Invoke(widget,null);
+                sw.Close();
                 var editor=(QuoteEditor)field("quoteEditor");
                 var panel=(DockPanel)editor.Content;
                 var list=panel.Children.OfType<ListBox>().Single();
