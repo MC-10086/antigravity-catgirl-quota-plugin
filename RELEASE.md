@@ -1,33 +1,30 @@
-# 反重力猫猫插件 v0.8.0
+# 反重力猫猫插件 v0.8.1
 
-Windows x64 版。新增**全 4 只内置猫猫低周额（`<15%`）「傻化」表情**、**谷歌官方 / 提前每周额度重置提醒**、**多模型额度胶囊页签切换**、**自动语录扩充与黑体自适应排版**，彻底修复**主动取消任务卡住工作态**与**单对话派生子 Agent 误报多对话并行**两个高频核心 BUG，并完成两轮全库自查审计与回归加固。
+Windows x64 版热修复更新。彻底修复 **Windows 11 24H2 / 25H2 / 26H2（如 Build 26300）+ 新版 Antigravity（Electron / DirectComposition）下猫猫本体透明隐身（可点击但看不到画面）** 的兼容性问题，并同步加固多屏 DPI、窗口置顶、虚拟桌面切换与非焦点点击体验。
 
 ## 本版改动
 
-- **全 4 只内置猫猫低周额「傻化」表情（`<15%` 自动触发）**：
-  - 为 Gemini、Hydrogen、Carbon、Argon 4 只内置猫猫分别制作并像素对齐合成了专属 `.low.png` 表情（原版大圆眼粗睫毛框 + 纯白失神空白眼白 + 波浪张口 + 双道淡蓝口水，完整保留原立绘发型、服饰与色值）。
-  - 当前激活模型分组的每周额度低于 `15%` 时自动切换为傻化表情并轻弹跳；切回周额充足的模型或周额度恢复后自动还原，按压猫猫时仍优先保留 `> <` 挤眼表情；内置贴图懒加载缓存扩容至 12 张避免多模型切换反复解码。
-- **谷歌官方 / 提前每周额度重置提醒（`RefillMonitor` + `BalanceCard` + `DesktopAlert`）**：
-  - 针对谷歌偶尔提前为全员重置每周额度的场景，新增每 15 分钟一次的低频后台巡检，既支持 `100%` 回满也支持重置后已消耗少许额度（周余量较上次记录跃升 `≥5%`）的精准捕获，并计算展示提前节省的时间。
-  - 收到周重置时立即弹出 Windows 原生通知并配专属 4 音阶欢快提示音；前台同步弹出金色「收到每周额度重置！」报喜气泡，切后台期间则自动去重合并多组待报喜事件，切回 Antigravity 窗口时补播（30 分钟有效）。设置中心同步新增开关、测试按钮与周重置提示音试听。
-- **「显示全部模型额度」升级为胶囊页签切换（`BalanceCard`）**：
-  - 解决开启全部模型后多组额度同屏堆叠被 `Viewbox` 压糊看不清的问题：保留经典 `224×162` 气泡比例，多模型分组自动渲染顶部胶囊页签，支持鼠标点击与滚轮切换，自动聚焦当前模型所属分组，低额度分组亮小红点提示，且满额未使用周期明确提示「满额 · 使用后开始计时」。
-- **自动语录扩充与自适应大字号排版（`QuoteBook` + `QuoteEditor` + `BalanceCard`）**：
-  - 内置语录由 8 条扩充至 14 条，语录管理窗口新增「恢复默认」一键还原按钮。
-  - 语录气泡升级为粗体黑体（`Microsoft YaHei UI, SimHei`）+ 标点语义分行 + 基于椭圆弦宽的二分自适应字号计算，大幅提升气泡饱满度与可读性，关闭后严格还原余额卡默认样式。
-- **关键 BUG 修复与默认值调整**：
-  - **彻底修复单对话误报「多条对话并行」**：通过钩子载荷、本地 `GetConversation` RPC 与 `transcript.jsonl` 第 0 步 `SYSTEM_MESSAGE` 三层识别主对话派生出的子 Agent（生图、调研、浏览器等），隔离其钩子不污染父对话并持续为父对话心跳续命，实现主对话 + 子 Agent 总消耗合并单次精准结算。
-  - **修复主动结束 / 取消任务后猫猫卡在工作呼吸态**：识别 `USER_CANCELED` / `TERMINAL_CUSTOM_HOOK` 终止原因并结合本地 `GetConversation` 运行态实时自愈，取消瞬间立即关闭轮次并退出呼吸动画。
-  - **边缘迷你探头默认改为关闭**（`MiniPeek = false`），保持默认完整猫猫立绘，需要时可在右键菜单或设置中心随时开启。
-- **两轮全库代码审计与加固**：
-  - 修复首次消费未启动滚动周期桶时被误判「额度已刷新」、MCP `get_quota_summary(includeAllModels: ...)` 覆盖参数或切换开关竞态串扰 `latestQuotaGroups` / `RefillMonitor`、休眠唤醒重挂载后丢失非默认模型傻化状态、头顶状态角标动态变宽时未重算边界、审批态变化延迟同步、WinRT Toast 回调被 GC 回收、以及大图解码内存峰值与进程退出竞态等 15+ 处边界隐患。
-  - 严格模式 `/warn:4 /warnaserror` 编译 0 警告，全量自动化回归测试套件全部通过。
+- **彻底修复 Windows 11 24H2 / 25H2 / 26H2 猫猫本体全透明隐身问题（`Widget.cs`）**：
+  - 将猫猫渲染载体由跨进程 `WS_CHILD + UsesPerPixelTransparency` 重构为 **Owned 独立顶层透明层（`WS_POPUP | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` + `GW_OWNER` 绑定 Antigravity 主窗口）**，彻底绕开新版 DWM / MPO 与 Chromium DirectComposition 吞掉跨进程分层子窗口重定向位图的问题。
+  - 引入按宿主进程与线程隔离的轻量级 **`SetWinEventHook` 实时跟随**（监听位置变化、最小化/恢复、隐藏/显示与宿主销毁），窗口拖动仅走纯 `SetWindowPos` 快速路径，零多余 WPF 重排。
+- **跨窗体验与边界加固（6 项审计修复）**：
+  - 所有叠加层 `SetWindowPos` 统一加入 `SWP_NOOWNERZORDER`，杜绝调整猫猫 Z 序时反扰 Antigravity 宿主层级或置顶状态；完整支持宿主 `WS_EX_TOPMOST` 置顶与取消置顶双向同步，且确保无关前景软件始终正常覆盖猫猫。
+  - `WM_MOUSEACTIVATE` 真实输入时机自动激活后台宿主并返回 `MA_NOACTIVATE`，点击与右键菜单均响应顺畅且不抢 Antigravity 焦点。
+  - 监听 `WM_DPICHANGED` 在跨不同缩放比多显示器拖动时即时归位；新增 `DWMWA_CLOAKED` 检测，切换 Windows 虚拟桌面自动隐藏；宿主弹出对话框期间移动宿主不再误唤醒已隐藏的猫猫。
+  - 严格模式 `/warn:4 /warnaserror` 零警告编译通过，全量 11 组回归测试（含新增的弹窗防误唤醒、置顶升降级与宿主销毁清理用例）全部通过。
+
+## 包含 v0.8.0 全部核心特性
+
+- 全 4 只内置猫猫（Gemini / Hydrogen / Carbon / Argon）低周额（`<15%`）专属「傻化」表情。
+- 官方 / 提前每周额度重置主动提醒（15 分钟巡检、原生通知、4 音阶轻响与金色报喜气泡）。
+- 「显示全部模型额度」顶部胶囊页签（点击 / 滚轮切换 + 低额度红点）。
+- 边缘迷你探头模式（默认关闭，可按需开启）、零门槛透明 PNG 自定义皮肤、多会话并发审批切窗与统一设置中心。
 
 ## 下载与安装
 
 下载本版的两个附件：
 
-- `antigravity-catgirl-quota-plugin-0.8.0-windows-x64.zip` 包含运行程序、钩子、素材和 README。
-- `antigravity-catgirl-quota-plugin-0.8.0-windows-x64.zip.sha256` 用于校验下载内容。
+- `antigravity-catgirl-quota-plugin-0.8.1-windows-x64.zip` 包含运行程序、钩子、素材和 README。
+- `antigravity-catgirl-quota-plugin-0.8.1-windows-x64.zip.sha256` 用于校验下载内容。
 
 将 ZIP 解压到新建的 `antigravity-catgirl-quota-plugin` 目录，然后运行 `agy plugin install .\antigravity-catgirl-quota-plugin`。若使用 GitHub 仓库地址，也可直接运行 `agy plugin install <本仓库的 HTTPS 地址>`。重启 Antigravity 桌面应用后生效。

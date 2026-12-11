@@ -19,6 +19,7 @@ internal sealed class Widget : Decorator, IDisposable {
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left,Top,Right,Bottom; }
     [StructLayout(LayoutKind.Sequential)] struct POINT {public int X,Y;}
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr w,out RECT r);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr w,ref POINT p);
     [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr w,ref POINT p);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     delegate bool EnumWindowCallback(IntPtr window,IntPtr data);
@@ -38,13 +39,15 @@ internal sealed class Widget : Decorator, IDisposable {
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr w);
     [DllImport("user32.dll")] static extern bool EnableWindow(IntPtr w,bool enable);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr w);
-    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr w);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr w,uint relation);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr w,StringBuilder text,int capacity);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT point);
+    delegate void WinEventDelegate(IntPtr hook,uint eventType,IntPtr hwnd,int idObject,int idChild,uint eventThread,uint eventTime);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint eventMin,uint eventMax,IntPtr module,WinEventDelegate callback,uint processId,uint threadId,uint flags);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
     readonly EdgeDock dock=new EdgeDock();
     readonly Button button;
     readonly MascotMedia media;
@@ -135,7 +138,9 @@ internal sealed class Widget : Decorator, IDisposable {
     Task<Quota.Balance> inFlight;
     IntPtr queryHost;
     readonly Stopwatch queryAge=new Stopwatch();
-    int lastX,lastY,lastWidth,lastHeight;
+    int lastX,lastY,lastWidth,lastHeight,placedLocalX,placedLocalY;
+    readonly WinEventDelegate hostEventCallback;
+    IntPtr hostStateHook,hostObjectHook,hostMoveHook;
     Size placedClient;
     Matrix placedScale;
     Point placedAt;
@@ -212,6 +217,7 @@ internal sealed class Widget : Decorator, IDisposable {
     public Widget():this(TurnUsage.BalanceChangedName,null,Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QuotaBuddy","appearance.txt")){}
     internal Widget(string signalName,Func<IntPtr,Quota.Balance> readQuota,string appearancePath=null) {
+        hostEventCallback=OnHostWinEvent;
         this.appearancePath=appearancePath;
         string dataDir=appearancePath==null?null:Path.GetDirectoryName(appearancePath);
         layoutPath=dataDir==null?null:Path.Combine(dataDir,"layout.txt");
@@ -371,17 +377,96 @@ internal sealed class Widget : Decorator, IDisposable {
         int vk=GetSystemMetrics(23)!=0?0x02:0x01; // SM_SWAPBUTTON: VK_RBUTTON vs VK_LBUTTON
         return (GetAsyncKeyState(vk)&0x8000)!=0;
     }
-    static bool HasVisibleSiblingAbove(IntPtr hwnd){
-        int steps=0;
-        for(IntPtr prev=GetWindow(hwnd,3);prev!=IntPtr.Zero && steps<64;prev=GetWindow(prev,3),steps++){
-            if(IsWindowVisible(prev))return true;
-        }
-        return false;
+    static bool IsCloaked(IntPtr window){
+        int cloaked;
+        return DwmGetWindowAttribute(window,14,out cloaked,sizeof(int))==0 && cloaked!=0;
     }
-    static IntPtr KeepHostActive(IntPtr hwnd,int msg,IntPtr wParam,IntPtr lParam,ref bool handled) {
-        if(msg!=0x0021)return IntPtr.Zero; // WM_MOUSEACTIVATE
-        // A click on an inactive host should activate it like a click on the frame.
-        handled=true;return new IntPtr(GetForegroundWindow()==wParam?3:1);
+    static IntPtr InsertAfterForHost(IntPtr hostWindow,IntPtr overlayWindow,out bool alreadyPlaced){
+        bool hostTopmost=(GetWindowLong(hostWindow,-20)&0x00000008)!=0; // WS_EX_TOPMOST
+        bool overlayTopmost=(GetWindowLong(overlayWindow,-20)&0x00000008)!=0;
+        if(overlayTopmost!=hostTopmost){
+            // Win32 only toggles WS_EX_TOPMOST when passed the HWND_TOPMOST (-1) / HWND_NOTOPMOST (-2) sentinel.
+            // SWP_NOOWNERZORDER (0x0200) guarantees we never disturb the host window's own Z-order.
+            SetWindowPos(overlayWindow,hostTopmost?new IntPtr(-1):new IntPtr(-2),0,0,0,0,0x0213);
+        }
+        IntPtr firstVisibleAbove=IntPtr.Zero;
+        int steps=0;
+        for(IntPtr prev=GetWindow(hostWindow,3);prev!=IntPtr.Zero && steps<128;prev=GetWindow(prev,3),steps++){
+            if(prev==overlayWindow){
+                alreadyPlaced=firstVisibleAbove==IntPtr.Zero;
+                return alreadyPlaced?IntPtr.Zero:firstVisibleAbove;
+            }
+            if(firstVisibleAbove==IntPtr.Zero && IsWindowVisible(prev))firstVisibleAbove=prev;
+        }
+        alreadyPlaced=false;
+        if(firstVisibleAbove!=IntPtr.Zero)return firstVisibleAbove;
+        return hostTopmost?new IntPtr(-1):IntPtr.Zero; // HWND_TOPMOST : HWND_TOP
+    }
+    void HookHostEvents(IntPtr target){
+        UnhookHostEvents();
+        if(target==IntPtr.Zero)return;
+        int pid;
+        uint thread=GetWindowThreadProcessId(target,out pid);
+        if(thread==0 || pid==0)return;
+        // WINEVENT_OUTOFCONTEXT (0): dispatched on this WPF UI thread with zero cross-thread contention.
+        hostStateHook=SetWinEventHook(0x0016,0x0017,IntPtr.Zero,hostEventCallback,(uint)pid,thread,0); // MINIMIZESTART..MINIMIZEEND
+        hostObjectHook=SetWinEventHook(0x8001,0x8003,IntPtr.Zero,hostEventCallback,(uint)pid,thread,0); // DESTROY..HIDE
+        hostMoveHook=SetWinEventHook(0x800B,0x800B,IntPtr.Zero,hostEventCallback,(uint)pid,thread,0); // LOCATIONCHANGE
+    }
+    void UnhookHostEvents(){
+        if(hostMoveHook!=IntPtr.Zero){UnhookWinEvent(hostMoveHook);hostMoveHook=IntPtr.Zero;}
+        if(hostObjectHook!=IntPtr.Zero){UnhookWinEvent(hostObjectHook);hostObjectHook=IntPtr.Zero;}
+        if(hostStateHook!=IntPtr.Zero){UnhookWinEvent(hostStateHook);hostStateHook=IntPtr.Zero;}
+    }
+    void OnHostWinEvent(IntPtr hook,uint eventType,IntPtr hwnd,int idObject,int idChild,uint eventThread,uint eventTime){
+        if(closedForSession || hwnd==IntPtr.Zero || hwnd!=host || idObject!=0 || idChild!=0)return;
+        if(eventType==0x8001){ // EVENT_OBJECT_DESTROY
+            if(surface!=null && !surface.IsDisposed)surface.Dispose();
+            return;
+        }
+        if(eventType==0x8003 || eventType==0x0016){ // EVENT_OBJECT_HIDE | EVENT_SYSTEM_MINIMIZESTART
+            HideChild();
+            return;
+        }
+        if(eventType==0x8002 || eventType==0x0017){ // EVENT_OBJECT_SHOW | EVENT_SYSTEM_MINIMIZEEND
+            // Route through FollowWindow so popup suppression and virtual-desktop cloaking stay consistent.
+            FollowWindow(GetForegroundWindow());
+            return;
+        }
+        if(eventType==0x800B){ // EVENT_OBJECT_LOCATIONCHANGE
+            // Only follow location when already shown so stray host moves never resurrect the overlay over popups.
+            if(shown && surface!=null && !surface.IsDisposed && IsWindowVisible(host) && !IsIconic(host) && !IsCloaked(host))
+                Place(false);
+        }
+    }
+    void ActivateHostIfBackground(){
+        if(host==IntPtr.Zero || !IsWindow(host))return;
+        IntPtr front=GetForegroundWindow();
+        if(front==host)return;
+        int frontPid=0;
+        if(front!=IntPtr.Zero)GetWindowThreadProcessId(front,out frontPid);
+        int targetPid=hostPid;
+        if(targetPid==0)GetWindowThreadProcessId(host,out targetPid);
+        if(frontPid==0 || frontPid!=targetPid)SetForegroundWindow(host);
+    }
+    IntPtr OverlayWndProc(IntPtr hwnd,int msg,IntPtr wParam,IntPtr lParam,ref bool handled) {
+        if(msg==0x0021){ // WM_MOUSEACTIVATE
+            // Activate an unfocused host immediately during genuine mouse input (left or right click),
+            // while returning MA_NOACTIVATE so this WS_POPUP overlay never steals focus from Antigravity.
+            ActivateHostIfBackground();
+            handled=true;
+            return new IntPtr(3); // MA_NOACTIVATE
+        }
+        if(msg==0x02E0){ // WM_DPICHANGED
+            // Resnap immediately after WPF updates TransformToDevice for the destination monitor.
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{
+                if(!closedForSession && shown && surface!=null && !surface.IsDisposed){
+                    placedZoom=0;
+                    Place(true);
+                }
+            }));
+        }
+        return IntPtr.Zero;
     }
     // Pure WPF vector thought bubble matching bubble.clip's exact 224x162 design space
     // so all zoom levels, DPIs and left-dock rotations stay razor-sharp.
@@ -1389,7 +1474,7 @@ internal sealed class Widget : Decorator, IDisposable {
     }
     bool Eligible(IntPtr front,out int pid) {
         pid=0;
-        if(front==IntPtr.Zero || IsIconic(front) || !IsWindowVisible(front))return false;
+        if(front==IntPtr.Zero || IsIconic(front) || !IsWindowVisible(front) || IsCloaked(front))return false;
         uint thread=GetWindowThreadProcessId(front,out pid);
         if(thread==0 || pid==0)return false;
         var gui=new GuiThreadInfo{size=Marshal.SizeOf(typeof(GuiThreadInfo))};
@@ -1447,14 +1532,7 @@ internal sealed class Widget : Decorator, IDisposable {
         if(!Pointer(out pressAt,out travel))return;
         grab=new Point(pressAt.X-mascotAt.X,pressAt.Y-mascotAt.Y);
         dragging=false;
-        if(host!=IntPtr.Zero){
-            IntPtr front=GetForegroundWindow();
-            if(front!=host){
-                int frontPid=0;
-                if(front!=IntPtr.Zero)GetWindowThreadProcessId(front,out frontPid);
-                if(frontPid!=hostPid)SetForegroundWindow(host);
-            }
-        }
+        ActivateHostIfBackground();
         pressed=button.CaptureMouse();
         if(!pressed){
             if(Mouse.Captured!=null)Mouse.Capture(null);
@@ -1617,16 +1695,25 @@ internal sealed class Widget : Decorator, IDisposable {
     readonly ModelSelectorEvents modelEvents=new ModelSelectorEvents();
     int modelRevision;
     internal void Attach(IntPtr parent,int verifiedPid=0) {
+        UnhookHostEvents();
         if(surface!=null)surface.Dispose();
+        shown=false;placedZoom=0;placedLocalX=0;placedLocalY=0;
+        lastX=int.MinValue;lastY=int.MinValue;lastWidth=0;lastHeight=0;
+        var origin=new POINT();
+        ClientToScreen(parent,ref origin);
         var parameters=new HwndSourceParameters("额度小人"){
-            ParentWindow=parent,WindowStyle=0x40000000, // WS_CHILD, initially hidden.
-            ExtendedWindowStyle=0x08000000,UsesPerPixelTransparency=true,
-            AcquireHwndFocusInMenuMode=false,HwndSourceHook=KeepHostActive
+            // Owned top-level WS_POPUP + WS_EX_LAYERED avoids Win11 24H2/26H2 DWM/DirectComposition
+            // swallowing cross-process WS_CHILD layered redirection bitmaps on Chrome_WidgetWin_1.
+            ParentWindow=parent,WindowStyle=unchecked((int)0x80000000), // WS_POPUP, initially hidden.
+            ExtendedWindowStyle=0x08000080, // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+            UsesPerPixelTransparency=true,
+            AcquireHwndFocusInMenuMode=false,HwndSourceHook=OverlayWndProc
         };
-        parameters.SetPosition(0,0);parameters.SetSize(1,1);
+        parameters.SetPosition(origin.X,origin.Y);parameters.SetSize(1,1);
         surface=new HwndSource(parameters);
         surface.Disposed+=(s,e)=>{
             if(s!=surface)return;
+            UnhookHostEvents();
             if(quoteEditor!=null)quoteEditor.Close();
             if(soundEditor!=null)soundEditor.Close();
             if(usageWindow!=null)usageWindow.Close();
@@ -1643,6 +1730,7 @@ internal sealed class Widget : Decorator, IDisposable {
             SuspendBubble();
         };
         host=parent;hostPid=verifiedPid;
+        HookHostEvents(parent);
         nextCheck=DateTime.MinValue;
         nextUiaCheck=DateTime.MinValue;
         SetSelectedModel(null);
@@ -1671,7 +1759,9 @@ internal sealed class Widget : Decorator, IDisposable {
     }
     void Place(bool force) {
         Size client;Matrix scale;
-        if(!Metrics(out client,out scale)){HideChild();return;}
+        if(host==IntPtr.Zero || IsIconic(host) || !IsWindowVisible(host) || IsCloaked(host) || !Metrics(out client,out scale)){HideChild();return;}
+        var origin=new POINT();
+        if(!ClientToScreen(host,ref origin)){HideChild();return;}
         if(shown && !IsWindowVisible(surface.Handle))force=true;
         if(!IsWindowEnabled(surface.Handle))EnableWindow(surface.Handle,true);
         double zoom=Math.Min(zoomSlider.Value/100.0,Math.Min(client.Width/130,client.Height/128));
@@ -1683,8 +1773,19 @@ internal sealed class Widget : Decorator, IDisposable {
             mascotAt=new Point(mascotAt.X,Math.Max(0,client.Height-mascot.Height));
         }
         if(shown && !force && client==placedClient && scale==placedScale && zoom==placedZoom && mascotAt==placedAt){
-            if(HasVisibleSiblingAbove(surface.Handle))
-                SetWindowPos(surface.Handle,IntPtr.Zero,0,0,0,0,0x0013); // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+            int sx=origin.X+placedLocalX,sy=origin.Y+placedLocalY;
+            bool moved=sx!=lastX || sy!=lastY;
+            bool alreadyPlaced=true;
+            IntPtr insertAfter=sizeMenu.IsOpen?IntPtr.Zero:InsertAfterForHost(host,surface.Handle,out alreadyPlaced);
+            bool needZ=!sizeMenu.IsOpen && !alreadyPlaced;
+            if(moved || needZ){
+                uint swp=0x0211u; // SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+                if(!moved)swp|=0x0002u; // SWP_NOMOVE
+                if(!needZ)swp|=0x0004u; // SWP_NOZORDER
+                if(SetWindowPos(surface.Handle,insertAfter,sx,sy,0,0,swp)){
+                    lastX=sx;lastY=sy;
+                }
+            }
             return;
         }
         button.Width=mascot.Width;button.Height=mascot.Height;
@@ -1717,15 +1818,21 @@ internal sealed class Widget : Decorator, IDisposable {
         double pillX=Math.Max(2,Math.Min(Math.Max(2,bounds.Width-104*pillZoom),rawPillX));
         double pillY=mascotAt.Y-bounds.Y+mascot.Height-30*zoom;
         Canvas.SetLeft(miniQuotaPill,pillX);Canvas.SetTop(miniQuotaPill,Math.Max(2,pillY));
-        int x=(int)Math.Round(bounds.X*scale.M11),y=(int)Math.Round(bounds.Y*scale.M22);
+        int localX=(int)Math.Round(bounds.X*scale.M11),localY=(int)Math.Round(bounds.Y*scale.M22);
+        int x=origin.X+localX,y=origin.Y+localY;
         int w=(int)Math.Ceiling(bounds.Width*scale.M11),h=(int)Math.Ceiling(bounds.Height*scale.M22);
+        bool zAlready=true;
+        IntPtr zAfter=sizeMenu.IsOpen?IntPtr.Zero:InsertAfterForHost(host,surface.Handle,out zAlready);
+        bool skipZ=sizeMenu.IsOpen || zAlready;
         if(!shown || force || x!=lastX || y!=lastY || w!=lastWidth || h!=lastHeight){
-            if(!SetWindowPos(surface.Handle,IntPtr.Zero,x,y,w,h,0x0050)){placedZoom=0;return;} // SWP_NOACTIVATE | SWP_SHOWWINDOW
+            uint swp=skipZ?0x0254u:0x0250u; // SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER [| SWP_NOZORDER]
+            if(!SetWindowPos(surface.Handle,zAfter,x,y,w,h,swp)){placedZoom=0;return;}
             shown=true;
             lastX=x;lastY=y;lastWidth=w;lastHeight=h;
-        }else if(HasVisibleSiblingAbove(surface.Handle)){
-            SetWindowPos(surface.Handle,IntPtr.Zero,0,0,0,0,0x0013);
+        }else if(!skipZ){
+            SetWindowPos(surface.Handle,zAfter,0,0,0,0,0x0213);
         }
+        placedLocalX=localX;placedLocalY=localY;
         placedClient=client;placedScale=scale;placedAt=mascotAt;placedZoom=zoom;
         if(miniCollapsedVisual)UpdateMiniPeekVisual(false);
     }
@@ -1789,7 +1896,7 @@ internal sealed class Widget : Decorator, IDisposable {
             HideChild();
             return;
         }
-        bool brokenSurface=surface==null || surface.IsDisposed || !IsWindow(surface.Handle) || GetParent(surface.Handle)!=target;
+        bool brokenSurface=surface==null || surface.IsDisposed || !IsWindow(surface.Handle) || !IsWindow(target) || GetWindow(surface.Handle,4)!=target;
         bool refreshSurface=reattachNeeded && !pressed && !sizeMenu.IsOpen && quoteEditor==null && soundEditor==null && usageWindow==null && settingsWindow==null;
         if(refreshSurface)reattachNeeded=false;
         bool sameHost=target==host && pid==hostPid;
@@ -1838,6 +1945,7 @@ internal sealed class Widget : Decorator, IDisposable {
         UpdateBreathingVisual();
         UpdateMiniPeekVisual(false);
         miniLeaveTimer.Stop();
+        UnhookHostEvents();
         UnsubscribeEnvironmentEvents();
         tick.Stop();
         if(quoteEditor!=null)quoteEditor.Close();

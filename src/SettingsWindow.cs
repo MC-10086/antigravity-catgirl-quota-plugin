@@ -61,7 +61,7 @@ internal sealed class SettingsWindow : EditorWindow {
             header.SetResourceReference(Border.BorderBrushProperty,"MenuSeparator");
         }
         var headerDock=new DockPanel{LastChildFill=true};
-        var versionTag=new TextBlock{Text="v0.8.0 · 修改实时生效",FontSize=12,VerticalAlignment=VerticalAlignment.Center};
+        var versionTag=new TextBlock{Text="v0.8.1 · 修改实时生效",FontSize=12,VerticalAlignment=VerticalAlignment.Center};
         if(!SystemParameters.HighContrast)versionTag.SetResourceReference(TextBlock.ForegroundProperty,"MenuMuted");
         DockPanel.SetDock(versionTag,Dock.Right);
         headerDock.Children.Add(versionTag);
