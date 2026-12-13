@@ -36,7 +36,7 @@ internal sealed class SettingsWindow : EditorWindow {
     readonly Slider zoomSlider;
     readonly TextBlock zoomLabel;
     readonly Button btnLeft,btnRight;
-    readonly CheckBox chkMiniPeek,chkShowAll,chkRefill,chkWeeklyReset,chkApproval,chkWorking,chkMultiSession;
+    readonly CheckBox chkMiniPeek,chkSoftwareRender,chkShowAll,chkRefill,chkWeeklyReset,chkApproval,chkWorking,chkMicroAnim,chkMultiSession;
     readonly StackPanel skinListPanel=new StackPanel();
     readonly TextBlock skinStatus=new TextBlock{FontSize=12,Margin=new Thickness(0,6,0,0),TextWrapping=TextWrapping.Wrap};
     bool syncing;
@@ -61,7 +61,7 @@ internal sealed class SettingsWindow : EditorWindow {
             header.SetResourceReference(Border.BorderBrushProperty,"MenuSeparator");
         }
         var headerDock=new DockPanel{LastChildFill=true};
-        var versionTag=new TextBlock{Text="v0.8.1 · 修改实时生效",FontSize=12,VerticalAlignment=VerticalAlignment.Center};
+        var versionTag=new TextBlock{Text="v0.8.2 · 修改实时生效",FontSize=12,VerticalAlignment=VerticalAlignment.Center};
         if(!SystemParameters.HighContrast)versionTag.SetResourceReference(TextBlock.ForegroundProperty,"MenuMuted");
         DockPanel.SetDock(versionTag,Dock.Right);
         headerDock.Children.Add(versionTag);
@@ -133,6 +133,9 @@ internal sealed class SettingsWindow : EditorWindow {
         chkMiniPeek=MakeCheckBox("开启边缘迷你探头模式（底边猫耳）",()=>PushAlerts());
         paneGeneral.Children.Add(MakeCheckCard(chkMiniPeek,"空闲时猫猫顺着窗口底边缩回只露猫耳与微型配额环，绝不挡代码；鼠标移入或收到消息时丝滑展开。"));
 
+        chkSoftwareRender=MakeCheckBox("软件渲染兼容模式（解决显卡驱动导致猫猫透明/黑块）",()=>PushAlerts());
+        paneGeneral.Children.Add(MakeCheckCard(chkSoftwareRender,"默认关闭以使用硬件加速；若在个别 Win11 新版或双显卡切换环境下出现猫猫隐身或花屏，开启后立即切换 CPU 软渲染自救。"));
+
         var openLedgerBtn=MakeActionButton("打开用量账本与趋势…",true,()=>{if(host.OpenUsage!=null)host.OpenUsage();});
         openLedgerBtn.Margin=new Thickness(0,12,0,0);
         openLedgerBtn.HorizontalAlignment=HorizontalAlignment.Left;
@@ -165,12 +168,14 @@ internal sealed class SettingsWindow : EditorWindow {
         chkWeeklyReset=MakeCheckBox("官方 / 提前每周额度重置提醒（含后台低频巡检）",()=>PushAlerts());
         chkApproval=MakeCheckBox("审批提示音与后台 Windows 原生通知",()=>PushAlerts());
         chkWorking=MakeCheckBox("AI 干活呼吸动画与头顶状态角标",()=>PushAlerts());
+        chkMicroAnim=MakeCheckBox("轻量微动画（待机眨眼 / 工作中抖耳 / 久置打瞌睡）",()=>PushAlerts());
         chkMultiSession=MakeCheckBox("多会话并发计数与待审批窗口聚合切窗",()=>PushAlerts());
         paneAlerts.Children.Add(MakeCheckCard(chkShowAll,"关闭时仅聚焦当前账户 Gemini 套餐额度；开启后同步展示第三方模型额度。"));
         paneAlerts.Children.Add(MakeCheckCard(chkRefill,"额度消耗后后台低频监测重置，满血瞬间弹原生通知并支持一键切回。"));
         paneAlerts.Children.Add(MakeCheckCard(chkWeeklyReset,"谷歌给全员重置每周额度或提前恢复时，第一时间弹窗通知并在切回窗口时由猫猫报喜（后台每 15 分钟低频巡检，即使重置后已消耗少许额度也能识别）。"));
         paneAlerts.Children.Add(MakeCheckCard(chkApproval,"前台播放柔和轻音，切到其他软件时改为 Windows 通知中心提醒。"));
         paneAlerts.Children.Add(MakeCheckCard(chkWorking,"对话运行中开启 8 FPS 轻呼吸，空闲时自动停止保持极低功耗。"));
+        paneAlerts.Children.Add(MakeCheckCard(chkMicroAnim,"待机时偶尔自然眨眼、AI 干活时偶尔轻抖猫耳、连续空闲 10 分钟后垂耳闭眼打瞌睡并飘起 Zzz，点击或新任务到达即刻惊醒。"));
         paneAlerts.Children.Add(MakeCheckCard(chkMultiSession,"多个任务并行时在猫猫角标显示任务数，点击气泡中的待批项可一键切换窗口。"));
         var testRow=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,0)};
         var testToastBtn=MakeActionButton("测试满血提醒",false,()=>{if(host.TestToast!=null)host.TestToast();});
@@ -307,8 +312,10 @@ internal sealed class SettingsWindow : EditorWindow {
             WeeklyResetAlert=chkWeeklyReset.IsChecked==true,
             ApprovalAlert=chkApproval.IsChecked==true,
             WorkingPulse=chkWorking.IsChecked==true,
+            MicroAnim=chkMicroAnim.IsChecked==true,
             MiniPeek=chkMiniPeek.IsChecked==true,
-            MultiSession=chkMultiSession.IsChecked==true
+            MultiSession=chkMultiSession.IsChecked==true,
+            SoftwareRender=chkSoftwareRender.IsChecked==true
         };
         host.ApplyAlerts(next);
     }
@@ -322,11 +329,13 @@ internal sealed class SettingsWindow : EditorWindow {
             UpdateDockButtons();
             var a=host.GetAlerts!=null?(host.GetAlerts()??new AlertSettings()):new AlertSettings();
             chkMiniPeek.IsChecked=a.MiniPeek;
+            chkSoftwareRender.IsChecked=a.SoftwareRender;
             chkShowAll.IsChecked=a.ShowAllModels;
             chkRefill.IsChecked=a.RefillToast;
             chkWeeklyReset.IsChecked=a.WeeklyResetAlert;
             chkApproval.IsChecked=a.ApprovalAlert;
             chkWorking.IsChecked=a.WorkingPulse;
+            chkMicroAnim.IsChecked=a.MicroAnim;
             chkMultiSession.IsChecked=a.MultiSession;
             if(activeTab==1)RebuildSkinList();
         }finally{syncing=false;}

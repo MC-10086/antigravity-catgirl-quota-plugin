@@ -1,30 +1,32 @@
-# 反重力猫猫插件 v0.8.1
+# 反重力猫猫插件 v0.8.2
 
-Windows x64 版热修复更新。彻底修复 **Windows 11 24H2 / 25H2 / 26H2（如 Build 26300）+ 新版 Antigravity（Electron / DirectComposition）下猫猫本体透明隐身（可点击但看不到画面）** 的兼容性问题，并同步加固多屏 DPI、窗口置顶、虚拟桌面切换与非焦点点击体验。
+Windows x64 版体验与全版本兼容增强更新。新增 **4 只内置猫猫专属垂耳睡姿与整套轻量微动画（待机眨眼 / 工作中抖耳 / 久置 10 分钟打瞌睡 + 主题自适应 `Zzz`）**，一次性落地 **6 项跨版本 Windows（Win10 1809～22H2 / Win11 22H2～26H2 / ARM64 / N / LTSC）兼容性加固**，并彻底修复每周额度重置提醒的重复弹窗与漂移误判问题。
 
 ## 本版改动
 
-- **彻底修复 Windows 11 24H2 / 25H2 / 26H2 猫猫本体全透明隐身问题（`Widget.cs`）**：
-  - 将猫猫渲染载体由跨进程 `WS_CHILD + UsesPerPixelTransparency` 重构为 **Owned 独立顶层透明层（`WS_POPUP | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` + `GW_OWNER` 绑定 Antigravity 主窗口）**，彻底绕开新版 DWM / MPO 与 Chromium DirectComposition 吞掉跨进程分层子窗口重定向位图的问题。
-  - 引入按宿主进程与线程隔离的轻量级 **`SetWinEventHook` 实时跟随**（监听位置变化、最小化/恢复、隐藏/显示与宿主销毁），窗口拖动仅走纯 `SetWindowPos` 快速路径，零多余 WPF 重排。
-- **跨窗体验与边界加固（6 项审计修复）**：
-  - 所有叠加层 `SetWindowPos` 统一加入 `SWP_NOOWNERZORDER`，杜绝调整猫猫 Z 序时反扰 Antigravity 宿主层级或置顶状态；完整支持宿主 `WS_EX_TOPMOST` 置顶与取消置顶双向同步，且确保无关前景软件始终正常覆盖猫猫。
-  - `WM_MOUSEACTIVATE` 真实输入时机自动激活后台宿主并返回 `MA_NOACTIVATE`，点击与右键菜单均响应顺畅且不抢 Antigravity 焦点。
-  - 监听 `WM_DPICHANGED` 在跨不同缩放比多显示器拖动时即时归位；新增 `DWMWA_CLOAKED` 检测，切换 Windows 虚拟桌面自动隐藏；宿主弹出对话框期间移动宿主不再误唤醒已隐藏的猫猫。
-  - 严格模式 `/warn:4 /warnaserror` 零警告编译通过，全量 11 组回归测试（含新增的弹窗防误唤醒、置顶升降级与宿主销毁清理用例）全部通过。
-
-## 包含 v0.8.0 全部核心特性
-
-- 全 4 只内置猫猫（Gemini / Hydrogen / Carbon / Argon）低周额（`<15%`）专属「傻化」表情。
-- 官方 / 提前每周额度重置主动提醒（15 分钟巡检、原生通知、4 音阶轻响与金色报喜气泡）。
-- 「显示全部模型额度」顶部胶囊页签（点击 / 滚轮切换 + 低额度红点）。
-- 边缘迷你探头模式（默认关闭，可按需开启）、零门槛透明 PNG 自定义皮肤、多会话并发审批切窗与统一设置中心。
+- **全 4 只猫猫轻量微动画与久置打瞌睡（`MascotMedia.cs`、`Widget.cs`、`SettingsWindow.cs`）**：
+  - 全新绘制并对齐 Gemini / Hydrogen / Carbon / Argon 四只内置猫猫的同画风垂耳闭眼睡姿素材（`assets/*.doze.png`），按需懒加载、零启动开销。
+  - **待机眨眼**：空闲时每 4.2~8.8 秒自然眨眼 130ms（按需单次定时，无常驻高帧率循环）。
+  - **工作中抖耳**：AI 干活期间每 3.8~7.6 秒轻抖猫耳 220ms。
+  - **久置打瞌睡**：连续可见空闲 10 分钟后切换垂耳闭眼睡姿，配合 6 FPS 轻柔垂直呼吸（无左右摇晃）与 8 FPS 飘升 `Zzz`（自动跟随深/浅 IDE 主题换色，顶边停靠不裁切）；鼠标划过、点击、拖拽、窗口从最小化恢复或新任务到达即刻惊醒。
+  - 表情优先级严格保持 `按压 > 低周额傻化 > 眨眼/打瞌睡 > 待机`，并在设置中心提供一键开关（默认开启，持久化 `microAnim=1`）。
+- **6 项跨版本 Windows 兼容性加固（`Quota.cs`、`DesktopAlert.cs`、`Widget.cs`、`EditorWindow.cs`、`CustomSounds.cs`、`SoundEditor.cs`）**：
+  - 进程路径读取由 `Process.MainModule` 替换为 `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION) + QueryFullProcessImageNameW`，解决 Win11 ARM64 与受限权限进程识别失败。
+  - Win10（Build `<22000`）Toast 通知优先复用已注册的 `electron.app.Antigravity` AUMID，并实现无锁同步/异步 `toast.Failed` 自动回退轻提示音。
+  - 跨不同缩放比多显示器引入 `GetDpiForWindow` 根画布 DPI 补偿，消除混合 DPI 拖动缩放错位与抖动。
+  - 设置中心新增「软件渲染兼容模式」开关，一键切换 `RenderMode.SoftwareOnly` 自救个别显卡驱动导致的透明或花屏。
+  - 深色标题栏 `DwmSetWindowAttribute` / `DwmGetWindowAttribute` 兼容 `20 → 19` 回退（支持 Win10 1809–1909）。
+  - 自定义音频导入直通标准 48kHz/16-bit/立体声 PCM `.wav`（无需 WinRT），并通过 `[MethodImpl(NoInlining)]` 隔离 Media Foundation，在 Windows N/KN/LTSC 精简版下给出清晰提示而非崩溃。
+- **每周额度重置提醒可靠性修复（`Program.cs`、`RefillMonitor.cs`、`Widget.cs`、`Quota.cs`）**：
+  - 非 Leader 多窗口 MCP 进程不再调用 `ObserveQuota`，杜绝多开重复弹窗与竞争写 `refill-watch.txt`。
+  - 增加 `±15m` 服务器 `resetTime` 漂移容忍、收紧非满额周重置判定条件、为后台周巡检失败引入 `30s → 60s → 120s → 15m` 退避，并修复超时边界竞态。
+  - 回归测试套件全程接管通知与提示音 Sink，彻底杜绝跑测试时误弹桌面通知；新增 `WindowsCompatAudit` 与微动画专项回归测试，严格模式 `/warn:4 /warnaserror` 零警告全量通过。
 
 ## 下载与安装
 
 下载本版的两个附件：
 
-- `antigravity-catgirl-quota-plugin-0.8.1-windows-x64.zip` 包含运行程序、钩子、素材和 README。
-- `antigravity-catgirl-quota-plugin-0.8.1-windows-x64.zip.sha256` 用于校验下载内容。
+- `antigravity-catgirl-quota-plugin-0.8.2-windows-x64.zip` 包含运行程序、钩子、素材和 README。
+- `antigravity-catgirl-quota-plugin-0.8.2-windows-x64.zip.sha256` 用于校验下载内容。
 
 将 ZIP 解压到新建的 `antigravity-catgirl-quota-plugin` 目录，然后运行 `agy plugin install .\antigravity-catgirl-quota-plugin`。若使用 GitHub 仓库地址，也可直接运行 `agy plugin install <本仓库的 HTTPS 地址>`。重启 Antigravity 桌面应用后生效。

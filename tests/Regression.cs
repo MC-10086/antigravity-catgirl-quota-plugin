@@ -676,6 +676,10 @@ class Regression {
     [STAThread] static int Main(string[] args){
         try{
             AppContext.SetSwitch("Switch.System.Windows.DoNotScaleForDpiChanges",false);
+            // Globally mute real OS desktop toasts and chimes across all regression tests so no
+            // unit test can ever fire a false notification popup on the developer's desktop.
+            DesktopAlert.TestToastSink=(t,b,s,tag)=>{};
+            DesktopAlert.TestChimeSink=kind=>{};
             TestDock();TestLeftFlip();TestQuota();TestMascotMedia();
             // WPF async event handlers resume on the UI dispatcher.
             System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
@@ -685,13 +689,13 @@ class Regression {
             CompanionAudit.Run();
             LedgerAudit.Run();
             V07Audit.Run();
+            WindowsCompatAudit.Run();
             TestQuotaPost(false);TestQuotaPost(true);
             Task.WaitAll(Task.Run(()=>TestSlowBody("200 OK")),Task.Run(()=>TestSlowBody("503 Service Unavailable")));
             Console.WriteLine("PASS approval controls, turn estimation and concurrency, native child and movement, press/rebound, zoom, dock/flip, quota, reopen, MCP and timeout");
             return 0;
         }catch(Exception ex){
-            Console.Error.WriteLine("TEST_FAIL: "+ex.GetType().FullName+": "+ex.Message);
-            Console.Error.WriteLine(ex.StackTrace);
+            Console.Error.WriteLine("TEST_FAIL: "+ex);
             return 1;
         }
     }

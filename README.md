@@ -29,8 +29,8 @@ agy plugin list --json
 也可以下载 Release 中的 Windows x64 ZIP 和同名 `.sha256` 文件。用下面的命令计算 ZIP 的 SHA-256，与校验文件中的值比对，再解压到一个新文件夹并安装：
 
 ```powershell
-Get-FileHash .\antigravity-catgirl-quota-plugin-0.8.1-windows-x64.zip -Algorithm SHA256
-Expand-Archive .\antigravity-catgirl-quota-plugin-0.8.1-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
+Get-FileHash .\antigravity-catgirl-quota-plugin-0.8.2-windows-x64.zip -Algorithm SHA256
+Expand-Archive .\antigravity-catgirl-quota-plugin-0.8.2-windows-x64.zip -DestinationPath .\antigravity-catgirl-quota-plugin
 agy plugin install .\antigravity-catgirl-quota-plugin
 ```
 
@@ -47,7 +47,7 @@ agy plugin install .\antigravity-catgirl-quota-plugin
 | 右键 → 边缘迷你探头 | 默认关闭；开启后空闲时猫猫贴紧底边缩回只露猫耳与额头，旁边附带微型三色配额胶囊，绝不遮挡代码与输入框；鼠标移入或收到消息时丝滑展开。 |
 | 右键 → 用量账本与趋势 | 打开本地配额消耗账本，查看今日／近 7 天／全部累计消耗 KPI、近 7 天消耗趋势柱状图（默认按每周额度展示，支持一键切换五小时额度）、模型耗额排行与近期每轮明细，结算后自动实时刷新并跟随深浅主题。 |
 | 右键 → 显示全部模型额度 | 开关是否同时展示与统计非 Gemini（如 Claude / GPT）模型分组额度；气泡内自动切换为紧凑胶囊页签，零缩放不糊字，并联动影响单轮消耗、回满／周重置监测、低周额傻化与 MCP 工具。 |
-| 右键 → 设置中心… | 打开深浅自适应统一设置面板，集中管理缩放（50%～200%）、左右换边停靠、迷你探头、一键导入透明 PNG 自定义皮肤、多会话并发审批开关、满血与官方提前每周重置提醒、内置 4 组轻提示音试听以及自定义音效与随机语录。 |
+| 右键 → 设置中心… | 打开深浅自适应统一设置面板，集中管理缩放（50%～200%）、左右换边停靠、迷你探头、软件渲染兼容模式、轻量微动画（待机眨眼 / 工作中抖耳 / 久置 10 分钟垂耳打瞌睡 + Zzz）、一键导入透明 PNG 自定义皮肤、多会话并发审批开关、满血与官方提前每周重置提醒、内置 4 组轻提示音试听以及自定义音效与随机语录。 |
 | 点击头顶并发／待批角标 | 多任务并行（`N 任务`）或后台窗口等待批准（`待批 N`）时，点角标展开多会话聚合气泡，点击条目一键切到对应 Antigravity 窗口。 |
 | 右键 → 关闭猫猫 | 仅对本次运行生效，重启 Antigravity 后会再次显示。 |
 

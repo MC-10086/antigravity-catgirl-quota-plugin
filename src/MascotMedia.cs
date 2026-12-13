@@ -27,13 +27,15 @@ internal sealed class MascotMedia {
     readonly Dictionary<string,Profile> models;
     readonly ImageSource defaultImage,defaultPressedImage;
     readonly string defaultImageName;
-    ImageSource defaultLowImage;
-    bool defaultLowLoaded;
-    ImageSource idleImage,pressedImage,lowImage;
-    bool lowLoaded;
+    ImageSource defaultLowImage,defaultDozeImage;
+    bool defaultLowLoaded,defaultDozeLoaded;
+    ImageSource idleImage,pressedImage,lowImage,dozeImage;
+    bool lowLoaded,dozeLoaded;
     string currentSkinImageName;
-    bool isPressed,isLowWeekly;
+    bool isPressed,isLowWeekly,isBlinking,isDozing;
     internal bool IsLowWeekly {get{return isLowWeekly;}}
+    internal bool IsDozing {get{return isDozing;}}
+    internal bool IsBlinking {get{return isBlinking;}}
     readonly Stretch defaultStretch;
     readonly string defaultSound,defaultPressSound;
     readonly Dictionary<string,ImageSource> images=new Dictionary<string,ImageSource>(StringComparer.OrdinalIgnoreCase);
@@ -133,7 +135,7 @@ internal sealed class MascotMedia {
                 var source=decoder.Frames[0];source.Freeze();
                 string clip=Path.ChangeExtension(path,".clip");
                 image=File.Exists(clip)?(ImageSource)ClipSheet(source,clip):source;
-                if(imageOrder.Count==12)images.Remove(imageOrder.Dequeue());
+                if(imageOrder.Count==24)images.Remove(imageOrder.Dequeue());
                 imageOrder.Enqueue(path);images.Add(path,image);
                 return image;
             }
@@ -176,12 +178,33 @@ internal sealed class MascotMedia {
         }
         lowImage=ReadVariantImage(currentSkinImageName,".low.png",idleImage);
     }
+    void EnsureDozeImageLoaded(){
+        if(dozeLoaded)return;
+        dozeLoaded=true;
+        if(selectedCustomKey!=null){dozeImage=null;return;}
+        if(ReferenceEquals(idleImage,defaultImage)){
+            if(!defaultDozeLoaded){
+                defaultDozeLoaded=true;
+                defaultDozeImage=ReadImage(Path.ChangeExtension(defaultImageName,".doze.png"));
+            }
+            dozeImage=defaultDozeImage;
+            return;
+        }
+        dozeImage=string.IsNullOrWhiteSpace(currentSkinImageName)?null:ReadImage(Path.ChangeExtension(currentSkinImageName,".doze.png"));
+    }
+    internal bool HasDozeImage(){
+        EnsureDozeImageLoaded();
+        return dozeImage!=null;
+    }
     void UpdatePortraitSource(){
         if(isPressed){
             portrait.Source=pressedImage??idleImage;
         }else if(isLowWeekly){
             EnsureLowImageLoaded();
             portrait.Source=lowImage??idleImage;
+        }else if(isBlinking || isDozing){
+            EnsureDozeImageLoaded();
+            portrait.Source=dozeImage??idleImage;
         }else{
             portrait.Source=idleImage;
         }
@@ -193,6 +216,16 @@ internal sealed class MascotMedia {
     internal void SetLowWeekly(bool low){
         if(isLowWeekly==low)return;
         isLowWeekly=low;
+        UpdatePortraitSource();
+    }
+    internal void SetBlinking(bool blinking){
+        if(isBlinking==blinking)return;
+        isBlinking=blinking;
+        UpdatePortraitSource();
+    }
+    internal void SetDozing(bool dozing){
+        if(isDozing==dozing)return;
+        isDozing=dozing;
         UpdatePortraitSource();
     }
     Profile ProfileFor(string modelId){
@@ -251,6 +284,7 @@ internal sealed class MascotMedia {
                     idleImage=cIdle;
                     pressedImage=cPressed??cIdle;
                     lowImage=null;lowLoaded=true;
+                    dozeImage=null;dozeLoaded=true;
                     currentSkinImageName=null;
                     selectedCustomKey=customSkin.Key;
                     selectedPortrait=null;
@@ -269,6 +303,7 @@ internal sealed class MascotMedia {
                 currentSkinImageName=image==null?defaultImageName:skin.Image;
                 pressedImage=image==null?defaultPressedImage:ReadVariantImage(skin.Image,".pressed.png",image);
                 lowImage=null;lowLoaded=false;
+                dozeImage=null;dozeLoaded=false;
                 selectedPortrait=skin;
                 selectedCustomKey=null;
                 portrait.Stretch=image==null?defaultStretch:Stretch.Uniform;
