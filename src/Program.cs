@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Web.Script.Serialization;
 
@@ -15,12 +16,23 @@ internal static class Program {
         if(args.Length==1 && (args[0]=="--turn-start" || args[0]=="--turn-end")){
             try{using(var reader=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8))
                 TurnUsage.HandleHook(reader.ReadToEnd(),args[0]=="--turn-end");}
-            catch(Exception e){Console.Error.WriteLine("QuotaBuddy: "+e.GetType().Name);}
+            catch(Exception e){ErrorLog.Write("Hook",e);Console.Error.WriteLine("QuotaBuddy: "+e.GetType().Name);}
             Console.WriteLine("{}");return 0;
         }
         if(args.Length!=1 || args[0]!="--mcp") return 2;
+        AppDomain.CurrentDomain.UnhandledException+=(s,e)=>{
+            var ex=e.ExceptionObject as Exception;
+            if(ex!=null)ErrorLog.Write("UnhandledException",ex);
+            else if(e.ExceptionObject!=null)ErrorLog.Write("UnhandledException",e.ExceptionObject.ToString());
+        };
+        TaskScheduler.UnobservedTaskException+=(s,e)=>{
+            if(e.Exception!=null)ErrorLog.Write("UnobservedTask",e.Exception);
+        };
         AppContext.SetSwitch("Switch.System.Windows.DoNotScaleForDpiChanges",false);
         var app=new Application();
+        app.DispatcherUnhandledException+=(s,e)=>{
+            if(e.Exception!=null)ErrorLog.Write("Dispatcher",e.Exception);
+        };
         app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
         var widget=new Widget();
         var input=new Thread(()=>Serve(app,widget));

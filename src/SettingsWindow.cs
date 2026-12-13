@@ -24,6 +24,7 @@ internal sealed class SettingsHost {
     internal Action OpenUsage;
     internal Action OpenQuotes;
     internal Action OpenSounds;
+    internal Action OpenErrorLog;
     internal Action TestToast;
     internal Action TestWeeklyReset;
     internal Action<ChimeKind> PreviewChime;
@@ -136,10 +137,14 @@ internal sealed class SettingsWindow : EditorWindow {
         chkSoftwareRender=MakeCheckBox("软件渲染兼容模式（解决显卡驱动导致猫猫透明/黑块）",()=>PushAlerts());
         paneGeneral.Children.Add(MakeCheckCard(chkSoftwareRender,"默认关闭以使用硬件加速；若在个别 Win11 新版或双显卡切换环境下出现猫猫隐身或花屏，开启后立即切换 CPU 软渲染自救。"));
 
+        var quickRow=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,12,0,0)};
         var openLedgerBtn=MakeActionButton("打开用量账本与趋势…",true,()=>{if(host.OpenUsage!=null)host.OpenUsage();});
-        openLedgerBtn.Margin=new Thickness(0,12,0,0);
-        openLedgerBtn.HorizontalAlignment=HorizontalAlignment.Left;
-        paneGeneral.Children.Add(openLedgerBtn);
+        var openLogBtn=MakeActionButton("打开错误日志…",false,()=>{if(host.OpenErrorLog!=null)host.OpenErrorLog();});
+        openLogBtn.Margin=new Thickness(8,0,0,0);
+        openLogBtn.ToolTip="定位本地 error.log（自动脱敏、限流并严格限制 ≤ 256 KB，便于反馈问题）";
+        quickRow.Children.Add(openLedgerBtn);
+        quickRow.Children.Add(openLogBtn);
+        paneGeneral.Children.Add(quickRow);
         panes.Add(WrapScroll(paneGeneral));
 
         // Pane 1: Skins & Zero-Clip Import

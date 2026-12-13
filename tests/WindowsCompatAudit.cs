@@ -289,6 +289,52 @@ internal static class WindowsCompatAudit {
         }finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
     }
 
+    static void TestBoundedErrorLog(){
+        string dir=Path.Combine(Path.GetTempPath(),"qb-errlog-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string logPath=Path.Combine(dir,"error.log");
+        string prevPath=ErrorLog.CurrentPath;
+        try{
+            ErrorLog.Configure(logPath,"0.8.2");
+            // 1. Privacy sanitization: strips Bearer/csrf tokens and masks UserProfile path
+            string userDir=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string sanitized=ErrorLog.Sanitize("Bearer secret_tok_123 csrf_token=abc999 path="+userDir+"\\AppData");
+            Check(!sanitized.Contains("secret_tok_123") && !sanitized.Contains("abc999") && sanitized.Contains("[REDACTED]"),
+                "ErrorLog.Sanitize redacts auth and CSRF tokens");
+            if(!string.IsNullOrEmpty(userDir) && userDir.Length>3){
+                Check(!sanitized.Contains(userDir) && sanitized.Contains("%USERPROFILE%"),
+                    "ErrorLog.Sanitize masks Windows user profile directory");
+            }
+
+            // 2. Deduplication / 60s repeat cooldown
+            var t0=new DateTime(2026,12,13,12,0,0,DateTimeKind.Utc);
+            ErrorLog.WriteAt("Quota","timeout",null,t0);
+            ErrorLog.WriteAt("Quota","timeout",null,t0.AddSeconds(5));
+            ErrorLog.WriteAt("Quota","timeout",null,t0.AddSeconds(10));
+            string firstRead=File.ReadAllText(logPath);
+            Check(firstRead.Split(new[]{"[Quota]"},StringSplitOptions.None).Length-1==1,
+                "identical repeating errors within 60s are throttled to one disk write");
+            ErrorLog.WriteAt("Quota","timeout",null,t0.AddSeconds(65));
+            string secondRead=File.ReadAllText(logPath);
+            Check(secondRead.Contains("(+2 repeated)"),
+                "after cooldown expires, suppressed repeat count is reported cleanly");
+
+            // 3. Hard disk-space cap: writing ~360 KB rotates into single .1 backup and stays <= 264 KB total
+            string bigDetail=new string('X',1800);
+            for(int i=0;i<200;i++){
+                ErrorLog.WriteAt("Stress","err-"+i,bigDetail,t0.AddMinutes(i+2),true);
+            }
+            string bakPath=logPath+".1";
+            Check(File.Exists(bakPath),"oversized error.log rotates into error.log.1");
+            long totalBytes=(File.Exists(logPath)?new FileInfo(logPath).Length:0)+(File.Exists(bakPath)?new FileInfo(bakPath).Length:0);
+            Check(totalBytes<=ErrorLog.MaxFileBytes*2+8192,
+                "error.log + error.log.1 total disk usage stays strictly bounded (~256 KB cap), actual="+totalBytes);
+        }finally{
+            ErrorLog.Configure(prevPath);
+            if(Directory.Exists(dir))Directory.Delete(dir,true);
+        }
+    }
+
     internal static void Run(){
         TestProcessPathLookup();
         TestToastCandidateOrderAndFallback();
@@ -296,6 +342,7 @@ internal static class WindowsCompatAudit {
         TestSoftwareRenderMode();
         TestDarkTitleBarHelper();
         TestPcmWavDirectImport();
-        Console.WriteLine("PASS windows compatibility audit (QueryFullProcessImageName, Win10 toast fallback, mixed-DPI compensation, software render toggle, DWM dark fallback, PCM WAV direct import)");
+        TestBoundedErrorLog();
+        Console.WriteLine("PASS windows compatibility audit (QueryFullProcessImageName, Win10 toast fallback, mixed-DPI compensation, software render toggle, DWM dark fallback, PCM WAV direct import, bounded error log)");
     }
 }

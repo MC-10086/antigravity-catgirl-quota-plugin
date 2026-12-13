@@ -969,6 +969,7 @@ internal sealed class Widget : Decorator, IDisposable {
             OpenUsage=OpenUsageWindow,
             OpenQuotes=OpenQuoteEditor,
             OpenSounds=OpenSoundEditor,
+            OpenErrorLog=ErrorLog.OpenInExplorer,
             TestToast=TestRefillToast,
             TestWeeklyReset=TestWeeklyResetToast,
             PreviewChime=DesktopAlert.PlayChime
@@ -2178,7 +2179,7 @@ internal sealed class Widget : Decorator, IDisposable {
             if(sizeMenu.IsOpen)sizeMenu.IsOpen=false;
             if(button.IsMouseCaptured)button.ReleaseMouseCapture();
             // The host can close between foreground discovery and child creation.
-            try { Attach(target,pid); } catch(System.ComponentModel.Win32Exception) { return; }
+            try { Attach(target,pid); } catch(System.ComponentModel.Win32Exception e) { ErrorLog.Write("Widget.Attach",e); return; }
             if(preservedModel!=null){
                 currentModel=preservedModel;
                 media.Select(currentModel,pinnedName);
