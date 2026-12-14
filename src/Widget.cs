@@ -1183,7 +1183,7 @@ internal sealed class Widget : Decorator, IDisposable {
         kf.KeyFrames.Add(new LinearDoubleKeyFrame(2.2*dir,TimeSpan.FromMilliseconds(70)));
         kf.KeyFrames.Add(new LinearDoubleKeyFrame(-1.0*dir,TimeSpan.FromMilliseconds(150)));
         kf.KeyFrames.Add(new LinearDoubleKeyFrame(0,TimeSpan.FromMilliseconds(220)));
-        Timeline.SetDesiredFrameRate(kf,15);
+        Timeline.SetDesiredFrameRate(kf,30);
         twitchRotate.BeginAnimation(RotateTransform.AngleProperty,kf);
     }
     void StartZzzAnimation(){
@@ -1203,9 +1203,9 @@ internal sealed class Widget : Decorator, IDisposable {
             op.KeyFrames.Add(new LinearDoubleKeyFrame(0.0,KeyTime.FromPercent(1.0)));
             var dx=new DoubleAnimation(0,14,cycle){BeginTime=begin,RepeatBehavior=RepeatBehavior.Forever};
             var dy=new DoubleAnimation(0,-34,cycle){BeginTime=begin,RepeatBehavior=RepeatBehavior.Forever};
-            Timeline.SetDesiredFrameRate(op,8);
-            Timeline.SetDesiredFrameRate(dx,8);
-            Timeline.SetDesiredFrameRate(dy,8);
+            Timeline.SetDesiredFrameRate(op,24);
+            Timeline.SetDesiredFrameRate(dx,24);
+            Timeline.SetDesiredFrameRate(dy,24);
             zzzLetters[i].BeginAnimation(OpacityProperty,op);
             zzzShifts[i].BeginAnimation(TranslateTransform.XProperty,dx);
             zzzShifts[i].BeginAnimation(TranslateTransform.YProperty,dy);
@@ -1235,8 +1235,8 @@ internal sealed class Widget : Decorator, IDisposable {
                     var dur=TimeSpan.FromMilliseconds(1800);
                     var animY=new DoubleAnimation(1.0,0.972,dur){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=ease};
                     var animX=new DoubleAnimation(1.0,1.012,dur){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=ease};
-                    Timeline.SetDesiredFrameRate(animY,6);
-                    Timeline.SetDesiredFrameRate(animX,6);
+                    Timeline.SetDesiredFrameRate(animY,24);
+                    Timeline.SetDesiredFrameRate(animX,24);
                     breathScale.BeginAnimation(ScaleTransform.ScaleYProperty,animY);
                     breathScale.BeginAnimation(ScaleTransform.ScaleXProperty,animX);
                 }
@@ -1259,6 +1259,7 @@ internal sealed class Widget : Decorator, IDisposable {
     internal void StepMicroAnimations(TimeSpan elapsed){
         if(!alerts.MicroAnim || !shown || pressed || dragging || closedForSession ||
            miniCollapsedVisual || media.IsLowWeekly || approvalPending){
+            if(pressed || dragging || approvalPending)lastActivityAt=elapsed;
             StopBlink();
             if(dozingVisual || media.IsDozing)SetDozingVisual(false,false);
             return;
@@ -1329,9 +1330,9 @@ internal sealed class Widget : Decorator, IDisposable {
                 var animBadge=new DoubleAnimation(0.55,1.0,duration){
                     AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=ease
                 };
-                Timeline.SetDesiredFrameRate(animY,8);
-                Timeline.SetDesiredFrameRate(animX,8);
-                Timeline.SetDesiredFrameRate(animBadge,8);
+                Timeline.SetDesiredFrameRate(animY,24);
+                Timeline.SetDesiredFrameRate(animX,24);
+                Timeline.SetDesiredFrameRate(animBadge,24);
                 breathScale.BeginAnimation(ScaleTransform.ScaleYProperty,animY);
                 breathScale.BeginAnimation(ScaleTransform.ScaleXProperty,animX);
                 workingBadge.Visibility=Visibility.Visible;
@@ -1809,6 +1810,8 @@ internal sealed class Widget : Decorator, IDisposable {
         e.Handled=true;
         NoteActivity(false);
         StopBlink();
+        twitchRotate.BeginAnimation(RotateTransform.AngleProperty,null);
+        twitchRotate.Angle=0;
         UpdateBreathingVisual();
         UpdateMiniPeekVisual(false);
         media.SetPressed(true);
@@ -1949,6 +1952,8 @@ internal sealed class Widget : Decorator, IDisposable {
     void ApplyMenuTheme(bool dark){
         if(previousDark!=dark){
             previousDark=dark;
+            var zInk=dark?ZzzInkDark:ZzzInkLight;
+            for(int i=0;i<zzzLetters.Length;i++)zzzLetters[i].Foreground=zInk;
             sizeMenu.Resources["MenuSurface"]=ColorOf(dark?"#262930":"#FFFFFF");
             sizeMenu.Resources["MenuOutline"]=ColorOf(dark?"#454A56":"#DADCE0");
             sizeMenu.Resources["MenuSeparator"]=ColorOf(dark?"#383C46":"#E8EAED");

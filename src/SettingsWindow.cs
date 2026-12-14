@@ -179,7 +179,7 @@ internal sealed class SettingsWindow : EditorWindow {
         paneAlerts.Children.Add(MakeCheckCard(chkRefill,"额度消耗后后台低频监测重置，满血瞬间弹原生通知并支持一键切回。"));
         paneAlerts.Children.Add(MakeCheckCard(chkWeeklyReset,"谷歌给全员重置每周额度或提前恢复时，第一时间弹窗通知并在切回窗口时由猫猫报喜（后台每 15 分钟低频巡检，即使重置后已消耗少许额度也能识别）。"));
         paneAlerts.Children.Add(MakeCheckCard(chkApproval,"前台播放柔和轻音，切到其他软件时改为 Windows 通知中心提醒。"));
-        paneAlerts.Children.Add(MakeCheckCard(chkWorking,"对话运行中开启 8 FPS 轻呼吸，空闲时自动停止保持极低功耗。"));
+        paneAlerts.Children.Add(MakeCheckCard(chkWorking,"对话运行中开启低功耗轻呼吸，空闲时自动停止保持极低占用。"));
         paneAlerts.Children.Add(MakeCheckCard(chkMicroAnim,"待机时偶尔自然眨眼、AI 干活时偶尔轻抖猫耳、连续空闲 5 分钟后垂耳闭眼打瞌睡并飘起 Zzz，划过、点击或新任务到达即刻惊醒。"));
         paneAlerts.Children.Add(MakeCheckCard(chkMultiSession,"多个任务并行时在猫猫角标显示任务数，点击气泡中的待批项可一键切换窗口。"));
         var testRow=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,0)};
