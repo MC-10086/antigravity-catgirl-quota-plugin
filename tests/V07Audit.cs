@@ -902,11 +902,36 @@ internal static class V07Audit {
                 media.SetDozing(false);
                 Check(ReferenceEquals(portrait.Source,idleSrc),"SetDozing(false) restores idle sprite");
 
-                // Verify Carbon, Argon, Hydrogen .doze.png assets also load
-                foreach(string model in new[]{"Carbon","Argon","Hydrogen"}){
+                // Dedicated ear-still .blink.png loads for Gemini and is distinct from both idle and drooped-ear doze
+                Check(media.HasBlinkImage(),"Gemini dedicated .blink.png loads cleanly");
+                media.SetBlinking(true);
+                var blinkSrc=portrait.Source;
+                Check(!ReferenceEquals(blinkSrc,idleSrc) && !ReferenceEquals(blinkSrc,dozeSrc),
+                    "SetBlinking(true) uses dedicated ear-still .blink.png rather than drooped-ear .doze.png");
+                media.SetBlinking(false);
+                Check(ReferenceEquals(portrait.Source,idleSrc),"SetBlinking(false) restores idle sprite");
+
+                // Verify Carbon, Argon, Hydrogen, Claude娘 .doze.png assets also load
+                foreach(string model in new[]{"Carbon","Argon","Hydrogen","Claude娘"}){
                     media.Select(model,model);
                     Check(media.HasDozeImage(),model+" .doze.png loads cleanly");
                 }
+                // Verify switching to any Claude model automatically selects Claude娘 with all 4 expressions
+                media.Select("Claude Sonnet 4.5",null);
+                var claudeIdle=portrait.Source;
+                Check(!ReferenceEquals(claudeIdle,idleSrc),"Claude Sonnet 4.5 automatically switches to Claude娘 idle sprite");
+                media.SetPressed(true);
+                var claudePressed=portrait.Source;
+                Check(!ReferenceEquals(claudePressed,claudeIdle),"Claude娘 loads .pressed.png");
+                media.SetPressed(false);
+                media.SetLowWeekly(true);
+                var claudeLow=portrait.Source;
+                Check(!ReferenceEquals(claudeLow,claudeIdle) && !ReferenceEquals(claudeLow,claudePressed),"Claude娘 loads .low.png");
+                media.SetLowWeekly(false);
+                media.SetDozing(true);
+                var claudeDoze=portrait.Source;
+                Check(!ReferenceEquals(claudeDoze,claudeIdle) && !ReferenceEquals(claudeDoze,claudeLow),"Claude娘 loads .doze.png");
+                media.SetDozing(false);
                 media.Select(null,"Gemini");
 
                 // 3. 10-minute idle enters dozing visual + Zzz, NoteActivity wakes cleanly, MicroAnim=false stops it
@@ -920,12 +945,12 @@ internal static class V07Audit {
                 widget.NoteActivity(false);
                 var lastAct=(TimeSpan)type.GetField("lastActivityAt",Private).GetValue(widget);
 
-                widget.StepMicroAnimations(lastAct+TimeSpan.FromMinutes(9));
-                Check(!widget.IsDozingVisual && !media.IsDozing,"does not doze before 10-minute idle timeout");
+                widget.StepMicroAnimations(lastAct+TimeSpan.FromMinutes(4));
+                Check(!widget.IsDozingVisual && !media.IsDozing,"does not doze before 5-minute idle timeout");
 
                 widget.StepMicroAnimations(lastAct+Widget.DozeIdleTimeout);
                 Check(widget.IsDozingVisual && media.IsDozing && zzzOverlay.Visibility==Visibility.Visible,
-                    "enters dozing visual with Zzz after 10 minutes idle");
+                    "enters dozing visual with Zzz after 5 minutes idle");
 
                 widget.NoteActivity(false);
                 Check(!widget.IsDozingVisual && !media.IsDozing && zzzOverlay.Visibility==Visibility.Collapsed,

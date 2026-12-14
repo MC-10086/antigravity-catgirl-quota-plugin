@@ -97,7 +97,7 @@ internal sealed class Widget : Decorator, IDisposable {
     readonly TranslateTransform[] zzzShifts;
     readonly DispatcherTimer blinkEndTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(130)};
     readonly Random microRng=new Random();
-    internal static readonly TimeSpan DozeIdleTimeout=TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan DozeIdleTimeout=TimeSpan.FromMinutes(5);
     TimeSpan lastActivityAt,nextBlinkAt,nextTwitchAt;
     bool dozingVisual,zzzAnimActive;
     readonly Border workingBadge;
@@ -288,6 +288,7 @@ internal sealed class Widget : Decorator, IDisposable {
         bubble.RenderTransform=bubbleScale;
         bubble.Children.Add(new Viewbox{Child=bubbleArt,Stretch=Stretch.Uniform});
         portrait=ArtPart(sheet,assets,"character");
+        portrait.VerticalAlignment=VerticalAlignment.Bottom;
         media=new MascotMedia(assets,portrait);
         customSounds=new CustomSounds(dataDir==null?null:Path.Combine(dataDir,"sounds"));
         pointerSounds=new PointerSounds(media,audio.Enqueue,customSounds);
@@ -564,9 +565,10 @@ internal sealed class Widget : Decorator, IDisposable {
                 var starBrush=new SolidColorBrush((Color)ColorConverter.ConvertFromString("#A8C7FA"));starBrush.Freeze();
                 dc.DrawGeometry(starBrush,null,star);
             }else{
-                string file=name=="Gemini"?null:(name.ToLowerInvariant()+".png");
-                string bgHex=name=="Gemini"?"#E6F1FF":name=="Hydrogen"?"#FFFBE4":name=="Carbon"?"#EEEEF8":"#F1E7FF";
-                string ringHex=name=="Gemini"?"#5AA9FF":name=="Hydrogen"?"#FFB84D":name=="Carbon"?"#9DA3C8":"#9D6BFF";
+                bool isClaude=name=="Claude娘";
+                string file=name=="Gemini"?null:(isClaude?"claude.png":(name.ToLowerInvariant()+".png"));
+                string bgHex=name=="Gemini"?"#E6F1FF":name=="Hydrogen"?"#FFFBE4":name=="Carbon"?"#EEEEF8":isClaude?"#FFF2E6":"#F1E7FF";
+                string ringHex=name=="Gemini"?"#5AA9FF":name=="Hydrogen"?"#FFB84D":name=="Carbon"?"#9DA3C8":isClaude?"#D97757":"#9D6BFF";
                 BitmapSource src=defaultSheet;
                 if(file!=null){
                     try{
@@ -587,11 +589,17 @@ internal sealed class Widget : Decorator, IDisposable {
                 dc.DrawEllipse(bg,null,new Point(c,c),r,r);
                 if(src!=null){
                     dc.PushClip(new EllipseGeometry(new Point(c,c),r-0.4,r-0.4));
-                    double scale=(r*2.45)/560.0;
-                    double fx=c-865.0*scale,fy=c-825.0*scale;
-                    double drawW=1254.0*scale;
-                    double drawH=src.PixelWidth>0?drawW*src.PixelHeight/src.PixelWidth:drawW;
-                    dc.DrawImage(src,new Rect(fx,fy,drawW,drawH));
+                    if(isClaude){
+                        double drawW=r*2.20;
+                        double drawH=src.PixelWidth>0?drawW*src.PixelHeight/src.PixelWidth:drawW;
+                        dc.DrawImage(src,new Rect(c-drawW*0.50,c-drawH*0.44,drawW,drawH));
+                    }else{
+                        double scale=(r*2.45)/560.0;
+                        double fx=c-865.0*scale,fy=c-825.0*scale;
+                        double drawW=1254.0*scale;
+                        double drawH=src.PixelWidth>0?drawW*src.PixelHeight/src.PixelWidth:drawW;
+                        dc.DrawImage(src,new Rect(fx,fy,drawW,drawH));
+                    }
                     dc.Pop();
                 }
                 var ring=new Pen(new SolidColorBrush((Color)ColorConverter.ConvertFromString(ringHex)),1.3);ring.Freeze();
@@ -627,7 +635,10 @@ internal sealed class Widget : Decorator, IDisposable {
     internal void SetSelectedModel(string modelId) {
         Dispatcher.VerifyAccess();
         bool modelChanged=!string.Equals(currentModel,modelId,StringComparison.OrdinalIgnoreCase);
-        if(modelChanged)preferredQuotaGroup=null;
+        if(modelChanged){
+            preferredQuotaGroup=null;
+            StopBlink();
+        }
         currentModel=modelId;
         if(modelChanged && latestQuotaGroups!=null)UpdateMiniQuotaDisplay(latestQuotaGroups);
         var portrait=button.Content as Image;
@@ -640,7 +651,7 @@ internal sealed class Widget : Decorator, IDisposable {
         appearanceMenu.Items.Clear();
         Style itemStyle=sizeMenu.Resources.Contains("WidgetItem")?(Style)sizeMenu.Resources["WidgetItem"]:null;
         Style sepStyle=sizeMenu.Resources.Contains("WidgetSeparator")?(Style)sizeMenu.Resources["WidgetSeparator"]:null;
-        foreach(string name in new string[]{null,"Gemini","Hydrogen","Carbon","Argon"}){
+        foreach(string name in new string[]{null,"Gemini","Hydrogen","Carbon","Argon","Claude娘"}){
             var item=new MenuItem{Header=name??"跟随模型",Tag=name,IsCheckable=true,IsChecked=Equals(pinnedName,name),
                 Icon=BuildCachedAppearanceIcon(name)};
             if(itemStyle!=null)item.Style=itemStyle;
@@ -665,6 +676,7 @@ internal sealed class Widget : Decorator, IDisposable {
     }
     void ApplyAppearance(string name){
         pinnedName=name;
+        StopBlink();
         foreach(var entry in appearanceMenu.Items){
             var item=entry as MenuItem;
             if(item!=null)item.IsChecked=Equals(item.Tag,name);
@@ -1158,7 +1170,7 @@ internal sealed class Widget : Decorator, IDisposable {
     }
     void TriggerIdleBlink(){
         if(!alerts.MicroAnim || !shown || pressed || dragging || agentWorking || dozingVisual ||
-           media.IsLowWeekly || miniCollapsedVisual || closedForSession || !media.HasDozeImage())return;
+           media.IsLowWeekly || miniCollapsedVisual || closedForSession || !media.HasBlinkImage())return;
         media.SetBlinking(true);
         blinkEndTimer.Stop();
         blinkEndTimer.Start();
@@ -1273,10 +1285,10 @@ internal sealed class Widget : Decorator, IDisposable {
         }
         if(!dozingVisual){
             if(nextBlinkAt==TimeSpan.Zero){
-                nextBlinkAt=elapsed+TimeSpan.FromMilliseconds(microRng.Next(3800,7200));
+                nextBlinkAt=elapsed+TimeSpan.FromMilliseconds(microRng.Next(8000,16000));
             }else if(elapsed>=nextBlinkAt){
                 TriggerIdleBlink();
-                nextBlinkAt=elapsed+TimeSpan.FromMilliseconds(microRng.Next(4200,8800));
+                nextBlinkAt=elapsed+TimeSpan.FromMilliseconds(microRng.Next(12000,24000));
             }
         }
     }
@@ -2192,7 +2204,6 @@ internal sealed class Widget : Decorator, IDisposable {
         bool wasShown=shown;
         Place(changed);
         if(shown){
-            if(!wasShown)lastActivityAt=lifetime.Elapsed;
             UpdateBreathingVisual();
             StepMicroAnimations(lifetime.Elapsed);
             if(!wasShown || changed)UpdateMiniPeekVisual(false);

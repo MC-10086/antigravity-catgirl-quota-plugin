@@ -1,33 +1,26 @@
-# 反重力猫猫插件 v0.8.2
+# 反重力猫猫插件 v0.8.3
 
-Windows x64 版体验与全版本兼容增强更新。新增 **4 只内置猫猫专属垂耳睡姿与整套轻量微动画（待机眨眼 / 工作中抖耳 / 久置 10 分钟打瞌睡 + 主题自适应 `Zzz`）**，一次性落地 **6 项跨版本 Windows（Win10 1809～22H2 / Win11 22H2～26H2 / ARM64 / N / LTSC）兼容性加固**，并彻底修复每周额度重置提醒的重复弹窗与漂移误判问题。
+Windows x64 版角色扩展与微动画体验优化更新。新增内置角色 **「Claude娘」**（切换任意 Claude 模型自动出场，全套 4 种状态表情），升级 4 只猫猫的**独立「耳不动」待机眨眼帧与克制眨眼频率**，修复窗口最小化恢复后重置睡觉计时的问题并将空闲打瞌睡门槛调至 **5 分钟**，同时彻底根治 503 慢响应体超时的 `DrainSocket` 竞态卡顿。
 
 ## 本版改动
 
-- **全 4 只猫猫轻量微动画与久置打瞌睡（`MascotMedia.cs`、`Widget.cs`、`SettingsWindow.cs`）**：
-  - 全新绘制并对齐 Gemini / Hydrogen / Carbon / Argon 四只内置猫猫的同画风垂耳闭眼睡姿素材（`assets/*.doze.png`），按需懒加载、零启动开销。
-  - **待机眨眼**：空闲时每 4.2~8.8 秒自然眨眼 130ms（按需单次定时，无常驻高帧率循环）。
-  - **工作中抖耳**：AI 干活期间每 3.8~7.6 秒轻抖猫耳 220ms。
-  - **久置打瞌睡**：连续可见空闲 10 分钟后切换垂耳闭眼睡姿，配合 6 FPS 轻柔垂直呼吸（无左右摇晃）与 8 FPS 飘升 `Zzz`（自动跟随深/浅 IDE 主题换色，顶边停靠不裁切）；鼠标划过、点击、拖拽、窗口从最小化恢复或新任务到达即刻惊醒。
-  - 表情优先级严格保持 `按压 > 低周额傻化 > 眨眼/打瞌睡 > 待机`，并在设置中心提供一键开关（默认开启，持久化 `microAnim=1`）。
-- **6 项跨版本 Windows 兼容性加固（`Quota.cs`、`DesktopAlert.cs`、`Widget.cs`、`EditorWindow.cs`、`CustomSounds.cs`、`SoundEditor.cs`）**：
-  - 进程路径读取由 `Process.MainModule` 替换为 `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION) + QueryFullProcessImageNameW`，解决 Win11 ARM64 与受限权限进程识别失败。
-  - Win10（Build `<22000`）Toast 通知优先复用已注册的 `electron.app.Antigravity` AUMID，并实现无锁同步/异步 `toast.Failed` 自动回退轻提示音。
-  - 跨不同缩放比多显示器引入 `GetDpiForWindow` 根画布 DPI 补偿，消除混合 DPI 拖动缩放错位与抖动。
-  - 设置中心新增「软件渲染兼容模式」开关，一键切换 `RenderMode.SoftwareOnly` 自救个别显卡驱动导致的透明或花屏。
-  - 深色标题栏 `DwmSetWindowAttribute` / `DwmGetWindowAttribute` 兼容 `20 → 19` 回退（支持 Win10 1809–1909）。
-  - 自定义音频导入直通标准 48kHz/16-bit/立体声 PCM `.wav`（无需 WinRT），并通过 `[MethodImpl(NoInlining)]` 隔离 Media Foundation，在 Windows N/KN/LTSC 精简版下给出清晰提示而非崩溃。
-- **每周额度重置提醒可靠性修复与有界错误日志（`Program.cs`、`RefillMonitor.cs`、`Widget.cs`、`Quota.cs`、`ErrorLog.cs`）**：
-  - 新增极轻量有界错误日志（`%LOCALAPPDATA%\QuotaBuddy\error.log`）：仅在发生未捕获异常、钩子或窗口挂载故障时写入，自动脱敏 Windows 用户名与 Token，60 秒同类错误防刷屏限流，双文件轮转（`error.log` + `error.log.1`）严格限额 `≤ 256 KB`，设置中心常规页提供一键「打开错误日志…」定位文件方便用户反馈。
-  - 非 Leader 多窗口 MCP 进程不再调用 `ObserveQuota`，杜绝多开重复弹窗与竞争写 `refill-watch.txt`。
-  - 增加 `±15m` 服务器 `resetTime` 漂移容忍、收紧非满额周重置判定条件、为后台周巡检失败引入 `30s → 60s → 120s → 15m` 退避，并修复超时边界竞态。
-  - 回归测试套件全程接管通知与提示音 Sink，彻底杜绝跑测试时误弹桌面通知；新增 `WindowsCompatAudit` 与微动画专项回归测试，严格模式 `/warn:4 /warnaserror` 零警告全量通过。
+- **新增内置角色「Claude娘」（`assets/claude*.png`、`mascots.json`、`MascotMedia.cs`、`Widget.cs`、`SettingsWindow.cs`）**：
+  - 严格贴合原版平涂 Q 版画风创作 Claude娘 全套 4 张像素对齐透明素材：待机（`claude.png`）、按压 `> <`（`claude.pressed.png`）、周额度 `<15%` 傻化流口水（`claude.low.png`）与眨眼/打瞌睡（`claude.doze.png`）。
+  - 「跟随模型」模式下，只要 Antigravity 切换到任意名称含 `Claude` 的模型（如 Claude Sonnet / Opus 等），即自动切换为 Claude娘；右键「角色形象」菜单与设置中心皮肤列表同步加入暖橘色圆环头像的 Claude娘 选项。
+- **眨眼与打瞌睡体验精细优化（`assets/*.blink.png`、`MascotMedia.cs`、`Widget.cs`）**：
+  - 为 Gemini / Hydrogen / Carbon / Argon 新增 4 张专用 `.blink.png` 眨眼帧：待机眨眼时仅眼部闭合、猫耳与头发 0 像素位移；空闲打瞌睡依然保留垂耳闭眼睡姿。
+  - 将待机随机眨眼间隔从 `4.2～8.8 秒` 放宽至更自然克制的 **`12～24 秒`**（首次 `8～16 秒`），并确保切模型/换装时即时清掉眨眼中途态。
+  - 移除窗口从最小化/隐藏恢复显示时清空 `lastActivityAt` 的逻辑，并将空闲打瞌睡门槛由 10 分钟调至 **`5 分钟`**（隐藏期间依然 0 功耗不跑动画，切回窗口即可撞见猫猫在睡，鼠标划过/点击/新任务即刻惊醒）。
+- **代码自查与可靠性加固（`Widget.cs`、`Quota.cs`、`MediaAudit.cs`、`V07Audit.cs`）**：
+  - `portrait` 显式底边对齐（`VerticalAlignment.Bottom`），消除 `Stretch.Uniform` 皮肤的 ~0.4px 底部微缝。
+  - `Quota.cs` 将 `ReadWriteTimeout` 设为 `timeout + 1000` 并在异常后显式 `req.Abort()`，根治 503 慢响应体超时时 `ConnectStream.Close()` 阻塞在 `DrainSocket` 的竞态。
+  - 补充 Claude娘 自动切换、4 套表情及独立 `.blink.png` 专项回归测试，`build.ps1` 零警告重编，`tests/run.ps1` 全量通过。
 
 ## 下载与安装
 
 下载本版的两个附件：
 
-- `antigravity-catgirl-quota-plugin-0.8.2-windows-x64.zip` 包含运行程序、钩子、素材和 README。
-- `antigravity-catgirl-quota-plugin-0.8.2-windows-x64.zip.sha256` 用于校验下载内容。
+- `antigravity-catgirl-quota-plugin-0.8.3-windows-x64.zip` 包含运行程序、钩子、素材和 README。
+- `antigravity-catgirl-quota-plugin-0.8.3-windows-x64.zip.sha256` 用于校验下载内容。
 
 将 ZIP 解压到新建的 `antigravity-catgirl-quota-plugin` 目录，然后运行 `agy plugin install .\antigravity-catgirl-quota-plugin`。若使用 GitHub 仓库地址，也可直接运行 `agy plugin install <本仓库的 HTTPS 地址>`。重启 Antigravity 桌面应用后生效。

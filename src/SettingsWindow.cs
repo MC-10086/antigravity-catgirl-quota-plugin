@@ -62,7 +62,7 @@ internal sealed class SettingsWindow : EditorWindow {
             header.SetResourceReference(Border.BorderBrushProperty,"MenuSeparator");
         }
         var headerDock=new DockPanel{LastChildFill=true};
-        var versionTag=new TextBlock{Text="v0.8.2 · 修改实时生效",FontSize=12,VerticalAlignment=VerticalAlignment.Center};
+        var versionTag=new TextBlock{Text="v0.8.3 · 修改实时生效",FontSize=12,VerticalAlignment=VerticalAlignment.Center};
         if(!SystemParameters.HighContrast)versionTag.SetResourceReference(TextBlock.ForegroundProperty,"MenuMuted");
         DockPanel.SetDock(versionTag,Dock.Right);
         headerDock.Children.Add(versionTag);
@@ -180,7 +180,7 @@ internal sealed class SettingsWindow : EditorWindow {
         paneAlerts.Children.Add(MakeCheckCard(chkWeeklyReset,"谷歌给全员重置每周额度或提前恢复时，第一时间弹窗通知并在切回窗口时由猫猫报喜（后台每 15 分钟低频巡检，即使重置后已消耗少许额度也能识别）。"));
         paneAlerts.Children.Add(MakeCheckCard(chkApproval,"前台播放柔和轻音，切到其他软件时改为 Windows 通知中心提醒。"));
         paneAlerts.Children.Add(MakeCheckCard(chkWorking,"对话运行中开启 8 FPS 轻呼吸，空闲时自动停止保持极低功耗。"));
-        paneAlerts.Children.Add(MakeCheckCard(chkMicroAnim,"待机时偶尔自然眨眼、AI 干活时偶尔轻抖猫耳、连续空闲 10 分钟后垂耳闭眼打瞌睡并飘起 Zzz，点击或新任务到达即刻惊醒。"));
+        paneAlerts.Children.Add(MakeCheckCard(chkMicroAnim,"待机时偶尔自然眨眼、AI 干活时偶尔轻抖猫耳、连续空闲 5 分钟后垂耳闭眼打瞌睡并飘起 Zzz，划过、点击或新任务到达即刻惊醒。"));
         paneAlerts.Children.Add(MakeCheckCard(chkMultiSession,"多个任务并行时在猫猫角标显示任务数，点击气泡中的待批项可一键切换窗口。"));
         var testRow=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,0)};
         var testToastBtn=MakeActionButton("测试满血提醒",false,()=>{if(host.TestToast!=null)host.TestToast();});
@@ -349,8 +349,8 @@ internal sealed class SettingsWindow : EditorWindow {
     void RebuildSkinList(){
         skinListPanel.Children.Clear();
         string pinned=host.GetPinnedSkin!=null?host.GetPinnedSkin():null;
-        AddSkinRow(null,"跟随当前对话模型","内置 · 自动切换 Gemini / Hydrogen / Carbon / Argon",pinned==null,false,null);
-        foreach(string name in new[]{"Gemini","Hydrogen","Carbon","Argon"}){
+        AddSkinRow(null,"跟随当前对话模型","内置 · 自动切换 Gemini / Hydrogen / Carbon / Argon / Claude娘",pinned==null,false,null);
+        foreach(string name in new[]{"Gemini","Hydrogen","Carbon","Argon","Claude娘"}){
             AddSkinRow(name,name,"内置官方立绘",string.Equals(pinned,name,StringComparison.OrdinalIgnoreCase),false,null);
         }
         var customs=host.GetCustomSkins!=null?host.GetCustomSkins():new List<CustomSkinInfo>();

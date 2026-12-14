@@ -226,7 +226,7 @@ internal static class Quota {
         req.Method="POST";req.Proxy=null;req.AllowAutoRedirect=false;req.KeepAlive=false;
         // Send the small JSON body immediately, including on the first request to a new daemon port.
         req.ServicePoint.Expect100Continue=false;
-        req.Timeout=timeout;req.ReadWriteTimeout=timeout;req.ContentType="application/json";
+        req.Timeout=timeout;req.ReadWriteTimeout=timeout+1000;req.ContentType="application/json";
         req.Headers["X-Codeium-Csrf-Token"]=localAuth;
         var body=Encoding.UTF8.GetBytes("{\"forceRefresh\":true}");req.ContentLength=body.Length;
         using(var deadline=new System.Threading.CancellationTokenSource(timeout))
@@ -244,7 +244,10 @@ internal static class Quota {
                     string error="";
                     try{error=ReadBody(response);}
                     catch(IOException ioe){bodyTimedOut=IsTimeoutException(ioe);}
+                    catch(WebException we){bodyTimedOut=IsTimeoutException(we);}
+                    catch(ObjectDisposedException){bodyTimedOut=deadline.IsCancellationRequested;}
                     catch(InvalidDataException){}
+                    if(bodyTimedOut || deadline.IsCancellationRequested){try{req.Abort();}catch(Exception){}}
                     if(error.IndexOf("not currently available in your location",StringComparison.OrdinalIgnoreCase)>=0)
                         return "当前账户所在地区暂不支持额度查询。";
                     if(response.StatusCode==HttpStatusCode.Forbidden || error.IndexOf("PERMISSION_DENIED",StringComparison.OrdinalIgnoreCase)>=0)
@@ -419,7 +422,7 @@ internal static class Quota {
             var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:"+port+GetConversationEndpoint);
             req.Method="POST";req.Proxy=null;req.AllowAutoRedirect=false;req.KeepAlive=false;
             req.ServicePoint.Expect100Continue=false;
-            req.Timeout=timeout;req.ReadWriteTimeout=timeout;req.ContentType="application/json";
+            req.Timeout=timeout;req.ReadWriteTimeout=timeout+1000;req.ContentType="application/json";
             req.Headers["Connect-Protocol-Version"]="1";
             req.Headers["x-antigravity-csrf-token"]=auth;
             var body=Encoding.UTF8.GetBytes("{\"conversationId\":\""+conversationId.ToString("D")+"\"}");
