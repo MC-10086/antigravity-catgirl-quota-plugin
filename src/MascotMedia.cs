@@ -407,8 +407,16 @@ internal sealed class MascotMedia {
         activeShow=null;
         activeShowId=null;
         animFrameIndex=0;
+        string bundledDir=Path.Combine(folder,"skins");
+        if(Directory.Exists(bundledDir)){
+            foreach(var info in CustomSkins.LoadAll(bundledDir)){
+                info.IsBundled=true;
+                customSkins[info.Key]=info;
+            }
+        }
         if(string.IsNullOrWhiteSpace(skinsDir))return;
         foreach(var info in CustomSkins.LoadAll(skinsDir)){
+            info.IsBundled=false;
             customSkins[info.Key]=info;
         }
     }

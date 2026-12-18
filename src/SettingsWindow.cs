@@ -396,10 +396,11 @@ internal sealed class SettingsWindow : EditorWindow {
         var customs=host.GetCustomSkins!=null?host.GetCustomSkins():new List<CustomSkinInfo>();
         foreach(var c in customs){
             if(crawler?!c.Patrol:c.Patrol)continue;
-            string sub=c.Patrol?"动态巡逻皮肤包 · 四边附着与整圈巡逻（点击刹停查余额）":
-                (c.IsAnimated?"动态精灵表皮肤包":
+            string sub=c.Patrol
+                ?(c.IsBundled?"随包动态巡逻皮肤（第三方素材 · 不适用 MIT）· 四边附着与整圈巡逻":"动态巡逻皮肤包 · 四边附着与整圈巡逻（点击刹停查余额）")
+                :(c.IsAnimated?"动态精灵表皮肤包":
                 (c.PressedPath!=null?"自定义皮肤包 · 含按压表情（自动 Alpha 裁切）":"自定义 PNG · 自动 Alpha 裁切"));
-            AddSkinRow(c.Key,c.Name,sub,string.Equals(pinned,c.Key,StringComparison.OrdinalIgnoreCase),true,c.Id);
+            AddSkinRow(c.Key,c.Name,sub,string.Equals(pinned,c.Key,StringComparison.OrdinalIgnoreCase),!c.IsBundled,c.Id);
         }
     }
 

@@ -38,6 +38,7 @@ internal sealed class CustomSkinInfo {
     internal bool Patrol { get; set; }
     internal double PatrolSpeed { get; set; }
     internal bool FacesLeft { get; set; }
+    internal bool IsBundled { get; set; }
     internal bool IsAnimated { get { return IdleFrames>1 || LowFrames>1 || WorkingFrames>1 || (Shows!=null && Shows.Count>0); } }
     internal int SourceWidth { get; set; }
     internal int SourceHeight { get; set; }

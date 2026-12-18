@@ -1234,7 +1234,16 @@ internal static class V07Audit {
                 Check(formMenu.Items.Count==2 && (string)((MenuItem)formMenu.Items[0]).Header=="好女孩" && (string)((MenuItem)formMenu.Items[1]).Header=="！？区区？！",
                     "切换形态 contains 好女孩 and ！？区区？！");
 
+                // Bundled assets\skins\fam-crawler loads automatically when user skinsDir is empty,
+                // and is cleanly overridden without duplication when user skinsDir provides same ID.
+                media.ReloadCustomSkins(null);
+                var bundledFam=media.CustomSkinList.FirstOrDefault(s=>s.Id=="fam-crawler");
+                Check(bundledFam!=null && bundledFam.IsBundled && bundledFam.Name=="梵醺儿" && bundledFam.Patrol && bundledFam.Shows.Count==2,
+                    "bundled assets\\skins\\fam-crawler loads automatically with IsBundled=true and 2 shows");
+
                 media.ReloadCustomSkins(skinsDir);
+                Check(media.CustomSkinList.Count(s=>s.Id=="fam-crawler")==1 && !media.CustomSkinList.Single(s=>s.Id=="fam-crawler").IsBundled,
+                    "user skinsDir fam-crawler cleanly overrides bundled pack without duplicate entries");
                 type.GetMethod("RebuildAppearanceMenu",Private).Invoke(widget,null);
 
                 Func<List<string>> menuHeaders=()=>{

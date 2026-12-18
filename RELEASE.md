@@ -4,6 +4,9 @@ Windows x64 跨版本兼容加固与右键菜单体验更新。将 **「调整�
 
 ## 本版改动
 
+- **随包内置「梵醺儿」巡逻皮肤与双层去重加载（`assets/skins/fam-crawler/`、`CustomSkins.cs`、`MascotMedia.cs`、`SettingsWindow.cs`、`THIRD_PARTY_NOTICES.md`）**：
+  - 将「梵醺儿」动态巡逻皮肤包纳入随包 `assets/skins/fam-crawler/`（含 24 FPS 爬行、24 FPS 工作动画、低周额状态与 `动画1`/`动画2` 表演动画），`MascotMedia` 支持先加载随包皮肤再由用户本地 `%LOCALAPPDATA%\QuotaBuddy\skins\` 同名去重覆盖，设置中心自动保护随包皮肤不被误删。
+  - 新增标准 MIT `LICENSE` 与详尽的 `THIRD_PARTY_NOTICES.md`、`assets/skins/fam-crawler/NOTICE.txt` 及 README 免责声明，明确限定 MIT 协议仅适用于源代码、**明确排除「梵醺儿」等第三方素材**。
 - **右键菜单一级目录新增「调整大小」（`Widget.cs`、`V07Audit.cs`）**：
   - 在右键菜单「切换形态」分隔线下方直接嵌入「调整大小」滑块（`50%～200%`，5% 步进，`StaysOpenOnClick=true` 拖动不关菜单实时预览），释放滑块或关闭菜单自动持久化到 `layout.txt`，并与设置中心滑块双向无循环同步。
 - **Win11 / 多虚拟桌面 Z-order 排序过滤加固（`Widget.cs`、`WindowsCompatAudit.cs`）**：
