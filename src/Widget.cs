@@ -79,7 +79,7 @@ internal sealed class Widget : Decorator, IDisposable {
     UsageWindow usageWindow;
     SettingsWindow settingsWindow;
     TimeSpan quoteDeadline;
-    bool quoteBubble,loadingLayout;
+    bool quoteBubble,loadingLayout,updatingZoomFromSettings;
     string pinnedName,currentModel,savedAppearance,savedLayout,preferredQuotaGroup,quoteRawText;
     List<Quota.Group> latestQuotaGroups;
     List<RefillEvent> pendingWeeklyReset;
@@ -90,6 +90,7 @@ internal sealed class Widget : Decorator, IDisposable {
         Minimum=50,Maximum=200,Value=100,Width=105,TickFrequency=5,SmallChange=5,LargeChange=10,
         IsSnapToTickEnabled=true,IsMoveToPointEnabled=true,VerticalAlignment=VerticalAlignment.Center
     };
+    MenuItem zoomMenuItem;
     readonly ScaleTransform dpiCompScale=new ScaleTransform(1,1);
     readonly ScaleTransform portraitFacing=new ScaleTransform(1,1);
     readonly ScaleTransform pressScale=new ScaleTransform(1,1);
@@ -355,7 +356,12 @@ internal sealed class Widget : Decorator, IDisposable {
         template.VisualTree=hitRoot;
         button.Template=template;
         System.Windows.Automation.AutomationProperties.SetName(button,"点击查询套餐余额");
-        zoomSlider.ValueChanged+=(s,e)=>{if(shown)Place(false);};
+        zoomSlider.ValueChanged+=(s,e)=>{
+            if(shown)Place(false);
+            if(!updatingZoomFromSettings)SyncSettingsWindow();
+        };
+        zoomSlider.PreviewMouseLeftButtonUp+=(s,e)=>SaveLayout();
+        zoomSlider.KeyUp+=(s,e)=>SaveLayout();
         RebuildAppearanceMenu();
         goodGirlFormItem.Click+=(s,e)=>SwitchForm(false);
         crawlerFormItem.Click+=(s,e)=>SwitchForm(true);
@@ -363,6 +369,8 @@ internal sealed class Widget : Decorator, IDisposable {
         formMenu.Items.Add(crawlerFormItem);
         sizeMenu.Items.Add(formMenu);
         sizeMenu.Items.Add(new Separator());
+        zoomMenuItem=CreateZoomMenuItem();
+        sizeMenu.Items.Add(zoomMenuItem);
         var openUsage=new MenuItem{Header="用量账本与趋势"};
         openUsage.Click+=(s,e)=>OpenUsageWindow();
         sizeMenu.Items.Add(openUsage);
@@ -505,26 +513,42 @@ internal sealed class Widget : Decorator, IDisposable {
         int cloaked;
         return DwmGetWindowAttribute(window,14,out cloaked,sizeof(int))==0 && cloaked!=0;
     }
+    static readonly Func<IntPtr,IntPtr> GetPrevWindow=w=>GetWindow(w,3);
+    static readonly Func<IntPtr,bool> CheckWindowVisible=IsWindowVisible;
+    static readonly Func<IntPtr,bool> CheckWindowTopmost=w=>(GetWindowLong(w,-20)&0x00000008)!=0;
+    static readonly Func<IntPtr,bool> CheckWindowCloaked=IsCloaked;
+    internal static IntPtr SelectInsertAfter(IntPtr hostWindow,IntPtr overlayWindow,bool hostTopmost,
+        Func<IntPtr,IntPtr> getPrev,Func<IntPtr,bool> isVisible,Func<IntPtr,bool> isTopmost,Func<IntPtr,bool> isCloaked,
+        out bool alreadyPlaced){
+        IntPtr firstVisibleAbove=IntPtr.Zero;
+        int steps=0;
+        for(IntPtr prev=getPrev(hostWindow);prev!=IntPtr.Zero && prev!=hostWindow && steps<1024;prev=getPrev(prev),steps++){
+            if(prev==overlayWindow){
+                alreadyPlaced=firstVisibleAbove==IntPtr.Zero;
+                return alreadyPlaced?IntPtr.Zero:firstVisibleAbove;
+            }
+            if(!isVisible(prev))continue;
+            // Win32 places all WS_EX_TOPMOST windows strictly above non-topmost windows; once a
+            // non-topmost scan reaches a topmost window we have exited the host's Z-band.
+            if(!hostTopmost && isTopmost(prev))break;
+            // Skip DWM-cloaked windows (other virtual desktops, suspended UWP/Shell hosts) so they
+            // never cause false Z-order churn or cross-band SetWindowPos placement.
+            if(firstVisibleAbove==IntPtr.Zero && !isCloaked(prev))firstVisibleAbove=prev;
+        }
+        alreadyPlaced=false;
+        if(firstVisibleAbove!=IntPtr.Zero)return firstVisibleAbove;
+        return hostTopmost?new IntPtr(-1):IntPtr.Zero; // HWND_TOPMOST : HWND_TOP
+    }
     static IntPtr InsertAfterForHost(IntPtr hostWindow,IntPtr overlayWindow,out bool alreadyPlaced){
-        bool hostTopmost=(GetWindowLong(hostWindow,-20)&0x00000008)!=0; // WS_EX_TOPMOST
-        bool overlayTopmost=(GetWindowLong(overlayWindow,-20)&0x00000008)!=0;
+        bool hostTopmost=CheckWindowTopmost(hostWindow);
+        bool overlayTopmost=CheckWindowTopmost(overlayWindow);
         if(overlayTopmost!=hostTopmost){
             // Win32 only toggles WS_EX_TOPMOST when passed the HWND_TOPMOST (-1) / HWND_NOTOPMOST (-2) sentinel.
             // SWP_NOOWNERZORDER (0x0200) guarantees we never disturb the host window's own Z-order.
             SetWindowPos(overlayWindow,hostTopmost?new IntPtr(-1):new IntPtr(-2),0,0,0,0,0x0213);
         }
-        IntPtr firstVisibleAbove=IntPtr.Zero;
-        int steps=0;
-        for(IntPtr prev=GetWindow(hostWindow,3);prev!=IntPtr.Zero && steps<128;prev=GetWindow(prev,3),steps++){
-            if(prev==overlayWindow){
-                alreadyPlaced=firstVisibleAbove==IntPtr.Zero;
-                return alreadyPlaced?IntPtr.Zero:firstVisibleAbove;
-            }
-            if(firstVisibleAbove==IntPtr.Zero && IsWindowVisible(prev))firstVisibleAbove=prev;
-        }
-        alreadyPlaced=false;
-        if(firstVisibleAbove!=IntPtr.Zero)return firstVisibleAbove;
-        return hostTopmost?new IntPtr(-1):IntPtr.Zero; // HWND_TOPMOST : HWND_TOP
+        return SelectInsertAfter(hostWindow,overlayWindow,hostTopmost,
+            GetPrevWindow,CheckWindowVisible,CheckWindowTopmost,CheckWindowCloaked,out alreadyPlaced);
     }
     void HookHostEvents(IntPtr target){
         UnhookHostEvents();
@@ -1177,7 +1201,11 @@ internal sealed class Widget : Decorator, IDisposable {
         if(settingsWindow!=null){settingsWindow.RefreshTitleBarTheme(RefreshMenuTheme());settingsWindow.SyncFromHost();settingsWindow.WindowState=WindowState.Normal;settingsWindow.Activate();return;}
         var cb=new SettingsHost{
             GetZoom=()=>zoomSlider.Value,
-            SetZoom=v=>{zoomSlider.Value=Math.Min(200,Math.Max(50,v));},
+            SetZoom=v=>{
+                updatingZoomFromSettings=true;
+                try{zoomSlider.Value=Math.Min(200,Math.Max(50,v));}
+                finally{updatingZoomFromSettings=false;}
+            },
             CommitZoom=SaveLayout,
             IsLeftDock=()=>dock.IsLeft,
             SetLeftDock=SetDockEdgeFromSettings,
@@ -2505,6 +2533,91 @@ internal sealed class Widget : Decorator, IDisposable {
         sizeMenu.Opened+=(s,e)=>{RefreshMenuTheme();UpdateMiniPeekVisual(false);};
     }
     bool? previousDark;
+    static readonly System.Text.RegularExpressions.Regex SurfaceBgColorPattern=new System.Text.RegularExpressions.Regex(
+        "\"hubSurfaceBackgroundColor\"\\s*:\\s*\"#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\"",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    static readonly object ThemeCacheLock=new object();
+    static DateTime cachedThemeMtime;
+    static long cachedThemeLength=-1;
+    static bool cachedThemeValid;
+    static bool cachedThemeDark;
+    internal static bool TryParseSurfaceDarkColor(string text,out bool dark){
+        dark=false;
+        if(string.IsNullOrEmpty(text))return false;
+        var match=SurfaceBgColorPattern.Match(text);
+        if(!match.Success)return false;
+        string hex=match.Groups[1].Value;
+        int r,g,b;
+        try{
+            if(hex.Length==3){
+                r=Convert.ToInt32(new string(hex[0],2),16);
+                g=Convert.ToInt32(new string(hex[1],2),16);
+                b=Convert.ToInt32(new string(hex[2],2),16);
+            }else if(hex.Length==6){
+                r=Convert.ToInt32(hex.Substring(0,2),16);
+                g=Convert.ToInt32(hex.Substring(2,2),16);
+                b=Convert.ToInt32(hex.Substring(4,2),16);
+            }else if(hex.Length==8){
+                // CSS #RRGGBBAA
+                r=Convert.ToInt32(hex.Substring(0,2),16);
+                g=Convert.ToInt32(hex.Substring(2,2),16);
+                b=Convert.ToInt32(hex.Substring(4,2),16);
+            }else{
+                return false;
+            }
+        }catch(Exception){return false;}
+        double luma=0.299*r+0.587*g+0.114*b;
+        dark=luma<128.0;
+        return true;
+    }
+    static bool TryReadHostStorageTheme(out bool dark){
+        dark=false;
+        try{
+            string appData=Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if(string.IsNullOrEmpty(appData))return false;
+            string path=Path.Combine(appData,"Antigravity","app_storage.json");
+            var info=new FileInfo(path);
+            if(!info.Exists || info.Length<=0)return false;
+            DateTime mtime=info.LastWriteTimeUtc;
+            long len=info.Length;
+            lock(ThemeCacheLock){
+                if(len==cachedThemeLength && mtime==cachedThemeMtime){
+                    dark=cachedThemeDark;
+                    return cachedThemeValid;
+                }
+            }
+            // Read bounded head (and tail if >64 KB) windows to stay fast even on large storage files.
+            int take=(int)Math.Min(65536,len);
+            byte[] buf=new byte[take];
+            bool parsedDark=false;
+            bool ok=false;
+            using(var fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+                int read=0;
+                while(read<take){
+                    int n=fs.Read(buf,read,take-read);
+                    if(n<=0)break;
+                    read+=n;
+                }
+                if(read>0)ok=TryParseSurfaceDarkColor(Encoding.UTF8.GetString(buf,0,read),out parsedDark);
+                if(!ok && len>take){
+                    fs.Seek(len-take,SeekOrigin.Begin);
+                    read=0;
+                    while(read<take){
+                        int n=fs.Read(buf,read,take-read);
+                        if(n<=0)break;
+                        read+=n;
+                    }
+                    if(read>0)ok=TryParseSurfaceDarkColor(Encoding.UTF8.GetString(buf,0,read),out parsedDark);
+                }
+            }
+            lock(ThemeCacheLock){
+                cachedThemeMtime=mtime;cachedThemeLength=len;
+                cachedThemeValid=ok;cachedThemeDark=parsedDark;
+            }
+            dark=parsedDark;
+            return ok;
+        }catch(Exception){return false;}
+    }
     internal static bool TryReadDarkFrame(IntPtr window,out bool dark){
         dark=false;
         if(window==IntPtr.Zero)return false;
@@ -2519,9 +2632,14 @@ internal sealed class Widget : Decorator, IDisposable {
     bool RefreshMenuTheme(){
         if(SystemParameters.HighContrast)return false;
         bool hostDark;
+        // Win11 supports reading DWMWA_USE_IMMERSIVE_DARK_MODE directly; on Win10 (where it is
+        // write-only) fall back to Antigravity's persisted surface background before OS AppsUseLightTheme.
         bool dark=TryReadDarkFrame(host,out hostDark)
-            ?hostDark:Equals(Microsoft.Win32.Registry.GetValue(
-                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1),0);
+            ?hostDark
+            :(TryReadHostStorageTheme(out hostDark)
+                ?hostDark
+                :Equals(Microsoft.Win32.Registry.GetValue(
+                    @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1),0));
         ApplyMenuTheme(dark);
         return dark;
     }
@@ -2552,6 +2670,15 @@ internal sealed class Widget : Decorator, IDisposable {
             if(usageWindow!=null)usageWindow.RefreshTitleBarTheme(dark);
             if(settingsWindow!=null)settingsWindow.RefreshTitleBarTheme(dark);
         }
+    }
+    MenuItem CreateZoomMenuItem() {
+        var row=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+        var label=new TextBlock{Text="调整大小",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)};
+        var value=new TextBlock{TextAlignment=TextAlignment.Right,VerticalAlignment=VerticalAlignment.Center,Width=42};
+        value.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding("Value"){Source=zoomSlider,StringFormat="{0:0}%"});
+        System.Windows.Automation.AutomationProperties.SetLabeledBy(zoomSlider,label);
+        row.Children.Add(label);row.Children.Add(zoomSlider);row.Children.Add(value);
+        return new MenuItem{Header=row,StaysOpenOnClick=true};
     }
     readonly ModelSelectorEvents modelEvents=new ModelSelectorEvents();
     int modelRevision;

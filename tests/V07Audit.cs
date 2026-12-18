@@ -203,7 +203,12 @@ internal static class V07Audit {
                 var zoom=(Slider)typeof(SettingsWindow).GetField("zoomSlider",Private).GetValue(sw);
                 zoom.Value=125;
                 var wZoom=(Slider)type.GetField("zoomSlider",Private).GetValue(widget);
+                var zoomItem=(MenuItem)type.GetField("zoomMenuItem",Private).GetValue(widget);
+                Check(zoomItem!=null && menu.Items.Contains(zoomItem) && zoomItem.StaysOpenOnClick,
+                    "top-level right-click menu exposes stay-open 调整大小 slider item");
                 Check(Math.Abs(wZoom.Value-125)<0.1,"changing zoom inside SettingsWindow syncs Widget zoom");
+                wZoom.Value=140;
+                Check(Math.Abs(zoom.Value-140)<0.1,"changing top-level menu zoom slider syncs open SettingsWindow");
 
                 sw.Close();
                 Check(type.GetField("settingsWindow",Private).GetValue(widget)==null,"closing SettingsWindow clears reference");
