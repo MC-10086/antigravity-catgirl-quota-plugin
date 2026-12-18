@@ -6,6 +6,8 @@
 
 ![Gemini 猫猫显示套餐额度、Carbon 猫猫说出语录；图中使用演示数据](docs/preview.png)
 
+![「！？区区？！」形态：内置 Gemini 本体区形态 12 FPS 手绘抖动、四边贴墙附着与绕窗口整圈爬行预览](docs/crawler-preview.gif)
+
 ## 让 Agent 安装
 
 **从旧版升级**：如果 `agy plugin list --json` 显示旧标识 `quota-buddy` 已启用，请先运行 `agy plugin disable quota-buddy`，再安装新版，避免两份轮次钩子同时运行。新标识为 `antigravity-catgirl-quota-plugin`；原有语录、声音和固定形象仍从同一用户目录读取。
