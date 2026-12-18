@@ -117,3 +117,8 @@ agy plugin validate --strict .
 - [Antigravity 插件构建规范](https://antigravity.google/docs/build-plugins/)
 - [Antigravity 桌面设置和模型配额](https://antigravity.google/docs/settings)
 - [插件 MCP 配置](https://antigravity.google/docs/mcp)
+
+## 开源协议与声明
+
+- 本项目源代码采用 [MIT License](LICENSE) 开源许可协议。
+- 本项目为第三方社区插件，与 Google、Anthropic 或其他模型／游戏版权方无任何官方隶属关系；用户导入 `%LOCALAPPDATA%\QuotaBuddy\skins\` 或 `sounds\` 的自定义皮肤与音效素材由用户自行负责其合法使用范围，请勿未经授权公开再分发第三方受版权保护的商业素材。
