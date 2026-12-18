@@ -285,7 +285,7 @@ internal static class LedgerAudit {
                 var type=typeof(Widget);
                 ((DispatcherTimer)type.GetField("tick",Private).GetValue(widget)).Stop();
                 var menu=(ContextMenu)type.GetField("sizeMenu",Private).GetValue(widget);
-                Check(menu.Items.OfType<Separator>().Count()==2,"menu preserves exactly two section dividers");
+                Check(menu.Items.OfType<Separator>().Count()==3,"menu preserves section dividers");
 
                 var allModelsItem=menu.Items.OfType<MenuItem>().Single(m=>Equals(m.Header,"显示全部模型额度"));
                 Check(allModelsItem.IsCheckable && !allModelsItem.IsChecked,"showAllModels menu item defaults unchecked");

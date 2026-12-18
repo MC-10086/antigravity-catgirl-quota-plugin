@@ -1,26 +1,26 @@
-# 反重力猫猫插件 v0.8.3
+# 反重力猫猫插件 v0.8.4
 
-Windows x64 版角色扩展与微动画体验优化更新。新增内置角色 **「Claude娘」**（切换任意 Claude 模型自动出场，全套 4 种状态表情），升级 4 只猫猫的**独立「耳不动」待机眨眼帧与克制眨眼频率**，修复窗口最小化恢复后重置睡觉计时的问题并将空闲打瞌睡门槛调至 **5 分钟**，同时彻底根治 503 慢响应体超时的 `DrainSocket` 竞态卡顿。
+Windows x64 版「区形态」与动态精灵表巡逻引擎更新。新增右键菜单顶部 **「切换形态（好女孩 / ！？区区？！）」** 与内置 **Gemini 本体区形态**（12 FPS 手绘抖动、彩发底色零水波纹），支持**上下左右四边贴墙爬行**与默认关闭的 **「绕窗口整圈爬行」**，并为社区自定义皮肤包全面扩展**动态精灵表、工作动画、缩放表演动画与 `hitboxInset` 越界裁剪碰撞箱**能力。
 
 ## 本版改动
 
-- **新增内置角色「Claude娘」（`assets/claude*.png`、`mascots.json`、`MascotMedia.cs`、`Widget.cs`、`SettingsWindow.cs`）**：
-  - 严格贴合原版平涂 Q 版画风创作 Claude娘 全套 4 张像素对齐透明素材：待机（`claude.png`）、按压 `> <`（`claude.pressed.png`）、周额度 `<15%` 傻化流口水（`claude.low.png`）与眨眼/打瞌睡（`claude.doze.png`）。
-  - 「跟随模型」模式下，只要 Antigravity 切换到任意名称含 `Claude` 的模型（如 Claude Sonnet / Opus 等），即自动切换为 Claude娘；右键「角色形象」菜单与设置中心皮肤列表同步加入暖橘色圆环头像的 Claude娘 选项。
-- **眨眼与打瞌睡体验精细优化（`assets/*.blink.png`、`MascotMedia.cs`、`Widget.cs`）**：
-  - 为 Gemini / Hydrogen / Carbon / Argon 新增 4 张专用 `.blink.png` 眨眼帧：待机眨眼时仅眼部闭合、猫耳与头发 0 像素位移；空闲打瞌睡依然保留垂耳闭眼睡姿。
-  - 将待机随机眨眼间隔从 `4.2～8.8 秒` 放宽至更自然克制的 **`12～24 秒`**（首次 `8～16 秒`），并确保切模型/换装时即时清掉眨眼中途态。
-  - 移除窗口从最小化/隐藏恢复显示时清空 `lastActivityAt` 的逻辑，并将空闲打瞌睡门槛由 10 分钟调至 **`5 分钟`**（隐藏期间依然 0 功耗不跑动画，切回窗口即可撞见猫猫在睡，鼠标划过/点击/新任务即刻惊醒）。
-- **代码自查与可靠性加固（`Widget.cs`、`Quota.cs`、`MediaAudit.cs`、`V07Audit.cs`）**：
-  - `portrait` 显式底边对齐（`VerticalAlignment.Bottom`），消除 `Stretch.Uniform` 皮肤的 ~0.4px 底部微缝。
-  - `Quota.cs` 将 `ReadWriteTimeout` 设为 `timeout + 1000` 并在异常后显式 `req.Abort()`，根治 503 慢响应体超时时 `ConnectStream.Close()` 阻塞在 `DrainSocket` 的竞态。
-  - 补充 Claude娘 自动切换、4 套表情及独立 `.blink.png` 专项回归测试，`build.ps1` 零警告重编，`tests/run.ps1` 全量通过。
+- **右键顶部「切换形态」与内置 Gemini 区形态（`assets/character-sheet.crawler.png`、`MascotMedia.cs`、`Widget.cs`、`DesktopAlert.cs`、`SettingsWindow.cs`）**：
+  - 右键菜单最顶部新增「切换形态」→「好女孩」/「！？区区？！」，设置中心「皮肤与导入」同步联动，形态偏好自动持久化到 `alerts.txt`（`crawlerMode=0/1`）。
+  - 切到「！？区区？！」时展示内置 Gemini 本体区形态（3 帧 12 FPS 纯墨线手绘抖动）及本地巡逻型自定义皮肤包；切回「好女孩」时展示原猫猫与 Claude娘及普通静态自定义皮肤。
+- **四边附着爬行与「绕窗口整圈爬行」（`Widget.cs`、`EdgeDock.cs`、`DesktopAlert.cs`）**：
+  - 巡逻皮肤支持拖放或通过「附着边缘」切换到底边（`0°`）、顶边（`180°`）、左边（`+90°`）、右边（`-90°`）0px 贴墙爬行，自动校正前进朝向与气泡弹位，拖起时自动回正、松手原子化贴墙；巡逻采用 60Hz `CompositionTarget.Rendering` 与纯 Win32 `SetWindowPos` 零布局快路径，悬停/点查余额/开菜单即时刹停。
+  - 「巡逻速度」子菜单整合「暂停巡逻」与「慢 / 中 / 快」联动；「附着边缘」子菜单内置默认关闭的「绕窗口整圈爬行」（`patrolLoop=0/1`），开启后爬到转角自动转过 90° 顺/逆时针爬遍四边，点选单边自动退回单边折返。
+- **动态精灵表与表演动画自定义皮肤引擎（`CustomSkins.cs`、`MascotMedia.cs`、`Widget.cs`）**：
+  - `skin.json` 扩展支持多帧待机（`frames`/`fps`）、低周额（`low`/`lowFrames`）、AI 工作中（`working`/`workingFrames`/`workingFps`）、巡逻参数（`patrol`/`patrolSpeed`/`facesLeft`）及多组表演动画（`shows`，支持 `scale` 与 `hitboxInset` 碰撞箱缩进 + `WM_NCHITTEST` 透明穿透 + 宿主边界自然裁剪）。
+  - 精灵帧解码时强制展平为 96 DPI 独立冻结 `Bgra32`、动画态自动关闭 `BitmapCache`、表演动画单驻留按需加载、自定义皮肤菜单图标内存缓存（零重复磁盘解码）。
+- **代码自查加固与完整测试（`V07Audit.cs`、`Regression.cs`、`LedgerAudit.cs`）**：
+  - 修复拖拽松手/失焦贴边时序、竖边快路径角落裁剪保护及极矮窗口整圈转角安全回退；补充动态巡逻皮肤、形态切换、四边贴墙与 8 转角整圈爬行专项测试，`build.ps1` 零警告重编，`tests/run.ps1` 三套回归全量通过。
 
 ## 下载与安装
 
 下载本版的两个附件：
 
-- `antigravity-catgirl-quota-plugin-0.8.3-windows-x64.zip` 包含运行程序、钩子、素材和 README。
-- `antigravity-catgirl-quota-plugin-0.8.3-windows-x64.zip.sha256` 用于校验下载内容。
+- `antigravity-catgirl-quota-plugin-0.8.4-windows-x64.zip` 包含运行程序、钩子、素材和 README。
+- `antigravity-catgirl-quota-plugin-0.8.4-windows-x64.zip.sha256` 用于校验下载内容。
 
 将 ZIP 解压到新建的 `antigravity-catgirl-quota-plugin` 目录，然后运行 `agy plugin install .\antigravity-catgirl-quota-plugin`。若使用 GitHub 仓库地址，也可直接运行 `agy plugin install <本仓库的 HTTPS 地址>`。重启 Antigravity 桌面应用后生效。

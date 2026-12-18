@@ -23,6 +23,8 @@ internal sealed class AlertSettings {
     internal bool MultiSession=true;
     internal bool SoftwareRender=false;
     internal bool MicroAnim=true;
+    internal bool CrawlerMode=false;
+    internal bool PatrolLoop=false;
 
     internal static AlertSettings Load(string path){
         var settings=new AlertSettings();
@@ -43,6 +45,8 @@ internal sealed class AlertSettings {
                 else if(key.Equals("multiSession",StringComparison.OrdinalIgnoreCase))settings.MultiSession=enabled;
                 else if(key.Equals("softwareRender",StringComparison.OrdinalIgnoreCase))settings.SoftwareRender=enabled;
                 else if(key.Equals("microAnim",StringComparison.OrdinalIgnoreCase))settings.MicroAnim=enabled;
+                else if(key.Equals("crawlerMode",StringComparison.OrdinalIgnoreCase))settings.CrawlerMode=enabled;
+                else if(key.Equals("patrolLoop",StringComparison.OrdinalIgnoreCase))settings.PatrolLoop=enabled;
             }
         }catch(IOException){}catch(UnauthorizedAccessException){}
         return settings;
@@ -50,8 +54,8 @@ internal sealed class AlertSettings {
 
     internal void Save(string path){
         if(string.IsNullOrEmpty(path))return;
-        string content=string.Format("refillToast={0}\r\nweeklyResetAlert={1}\r\napprovalAlert={2}\r\nworkingPulse={3}\r\nshowAllModels={4}\r\nminiPeek={5}\r\nmultiSession={6}\r\nsoftwareRender={7}\r\nmicroAnim={8}\r\n",
-            RefillToast?1:0,WeeklyResetAlert?1:0,ApprovalAlert?1:0,WorkingPulse?1:0,ShowAllModels?1:0,MiniPeek?1:0,MultiSession?1:0,SoftwareRender?1:0,MicroAnim?1:0);
+        string content=string.Format("refillToast={0}\r\nweeklyResetAlert={1}\r\napprovalAlert={2}\r\nworkingPulse={3}\r\nshowAllModels={4}\r\nminiPeek={5}\r\nmultiSession={6}\r\nsoftwareRender={7}\r\nmicroAnim={8}\r\ncrawlerMode={9}\r\npatrolLoop={10}\r\n",
+            RefillToast?1:0,WeeklyResetAlert?1:0,ApprovalAlert?1:0,WorkingPulse?1:0,ShowAllModels?1:0,MiniPeek?1:0,MultiSession?1:0,SoftwareRender?1:0,MicroAnim?1:0,CrawlerMode?1:0,PatrolLoop?1:0);
         string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
             Directory.CreateDirectory(Path.GetDirectoryName(path));
