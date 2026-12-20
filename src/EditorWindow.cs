@@ -16,6 +16,7 @@ internal class EditorWindow : Window {
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int msg,IntPtr wParam,IntPtr lParam);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd,IntPtr z,int x,int y,int cx,int cy,uint flags);
     bool currentDark;
+    bool appliedTitleBarSet,appliedTitleBarDark;
 
     protected EditorWindow(ResourceDictionary theme,bool dark){
         currentDark=dark;
@@ -50,7 +51,11 @@ internal class EditorWindow : Window {
         if(SystemParameters.HighContrast)return;
         var hwnd=new WindowInteropHelper(this).Handle;
         if(hwnd==IntPtr.Zero)return;
-        ApplyDarkTitleBar(hwnd,dark);
+        if(appliedTitleBarSet && appliedTitleBarDark==dark)return;
+        if(ApplyDarkTitleBar(hwnd,dark)){
+            appliedTitleBarSet=true;
+            appliedTitleBarDark=dark;
+        }
     }
     internal static bool ApplyDarkTitleBar(IntPtr hwnd,bool dark){
         if(hwnd==IntPtr.Zero)return false;

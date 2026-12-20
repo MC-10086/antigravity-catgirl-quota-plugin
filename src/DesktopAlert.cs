@@ -32,7 +32,11 @@ internal sealed class AlertSettings {
         var settings=new AlertSettings();
         if(string.IsNullOrEmpty(path) || !File.Exists(path))return settings;
         try{
-            foreach(string raw in File.ReadAllLines(path)){
+            string text;
+            using(var fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+            using(var sr=new StreamReader(fs,System.Text.Encoding.UTF8))
+                text=sr.ReadToEnd();
+            foreach(string raw in text.Split(new[]{"\r\n","\n","\r"},StringSplitOptions.None)){
                 int eq=raw.IndexOf('=');
                 if(eq<=0)continue;
                 string key=raw.Substring(0,eq).Trim();
@@ -60,12 +64,13 @@ internal sealed class AlertSettings {
             RefillToast?1:0,WeeklyResetAlert?1:0,ApprovalAlert?1:0,WorkingPulse?1:0,ShowAllModels?1:0,MiniPeek?1:0,MultiSession?1:0,SoftwareRender?1:0,MicroAnim?1:0,CrawlerMode?1:0,PatrolLoop?1:0);
         string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            string dir=Path.GetDirectoryName(path);
+            if(!string.IsNullOrEmpty(dir))Directory.CreateDirectory(dir);
             try{
                 File.WriteAllText(tmp,content);
                 if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
-            }finally{if(File.Exists(tmp))File.Delete(tmp);}
-        }catch(IOException){}catch(UnauthorizedAccessException){}
+            }finally{try{if(File.Exists(tmp))File.Delete(tmp);}catch(IOException){}catch(UnauthorizedAccessException){}}
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}
     }
 }
 
@@ -254,10 +259,13 @@ internal static class DesktopAlert {
                 foreach(string root in roots){
                     if(!Directory.Exists(root))continue;
                     var dirs=new List<string>{root};
+                    string directAg=Path.Combine(root,"Antigravity");
+                    if(Directory.Exists(directAg))dirs.Add(directAg);
                     try{
                         foreach(string sub in Directory.EnumerateDirectories(root)){
+                            if(string.Equals(sub,directAg,StringComparison.OrdinalIgnoreCase))continue;
                             dirs.Add(sub);
-                            if(dirs.Count>=64)break;
+                            if(dirs.Count>=256)break;
                         }
                     }catch(IOException){}catch(UnauthorizedAccessException){}
                     foreach(string dir in dirs){
@@ -327,7 +335,15 @@ internal static class DesktopAlert {
                     onAsyncFailed();
                 };
                 lock(ActiveToastsLock){
-                    if(ActiveToasts.Count>=8)ActiveToasts.RemoveAt(0);
+                    if(ActiveToasts.Count>=8){
+                        int victim=0;
+                        if(!string.IsNullOrEmpty(tag)){
+                            for(int k=0;k<ActiveToasts.Count;k++){
+                                if(string.Equals(ActiveToasts[k].Tag,tag,StringComparison.OrdinalIgnoreCase)){victim=k;break;}
+                            }
+                        }
+                        ActiveToasts.RemoveAt(victim);
+                    }
                     ActiveToasts.Add(toast);
                     addedToast=toast;
                 }
@@ -441,8 +457,8 @@ internal static class DesktopAlert {
                 }catch(Exception){}
             }
             if(OsBuild>0 && OsBuild<22000 && !shortcutEnsured){
-                shortcutEnsured=true;
-                EnsureStartMenuShortcut(DefaultStartMenuShortcutPath,AppId,ResolveCurrentExePath());
+                if(EnsureStartMenuShortcut(DefaultStartMenuShortcutPath,AppId,ResolveCurrentExePath()))
+                    shortcutEnsured=true;
             }
         }
     }

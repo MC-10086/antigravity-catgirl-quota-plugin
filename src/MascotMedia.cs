@@ -52,7 +52,7 @@ internal sealed class MascotMedia {
     string customSkinsDir;
     string selectedCustomKey;
     CustomSkinInfo activeCustomSkin;
-    bool crawlerMode,activeBuiltInCrawler;
+    bool crawlerMode,activeBuiltInCrawler,forcePortraitRefresh;
     string activeBuiltInCrawlerFile;
     ImageSource[] activeIdleFrames,activeLowFrames,activeWorkingFrames,activeShowFrames;
     CustomSkinShow activeShow;
@@ -85,8 +85,10 @@ internal sealed class MascotMedia {
                 return Math.Max(1,activeShow.Fps);
             if(isWorking && activeWorkingFrames!=null && activeWorkingFrames.Length>1 && activeCustomSkin!=null && activeCustomSkin.WorkingFps>0)
                 return activeCustomSkin.WorkingFps;
-            if(activeCustomSkin!=null && activeCustomSkin.IsAnimated)
-                return Math.Max(1,activeCustomSkin.Fps);
+            if(activeCustomSkin!=null && activeCustomSkin.IsAnimated){
+                var cur=CurrentAnimFrames();
+                if(cur!=null && cur.Length>1)return Math.Max(1,activeCustomSkin.Fps);
+            }
             if(activeBuiltInCrawler)return 12;
             return 0;
         }
@@ -350,7 +352,8 @@ internal sealed class MascotMedia {
             UpdatePortraitSource();
             return;
         }
-        if(string.Equals(activeShowId,showId.Trim(),StringComparison.OrdinalIgnoreCase) && activeShowFrames!=null && activeShowFrames.Length>0)return;
+        showId=showId.Trim();
+        if(string.Equals(activeShowId,showId,StringComparison.OrdinalIgnoreCase) && activeShowFrames!=null && activeShowFrames.Length>0)return;
         CustomSkinShow found=null;
         foreach(var s in activeCustomSkin.Shows){
             if(string.Equals(s.Id,showId,StringComparison.OrdinalIgnoreCase)){found=s;break;}
@@ -400,6 +403,7 @@ internal sealed class MascotMedia {
         activeCustomSkin=null;
         activeBuiltInCrawler=false;
         activeBuiltInCrawlerFile=null;
+        forcePortraitRefresh=true;
         activeIdleFrames=null;
         activeLowFrames=null;
         activeWorkingFrames=null;
@@ -474,7 +478,15 @@ internal sealed class MascotMedia {
             if(!string.IsNullOrWhiteSpace(info.WorkingPath)){
                 workingFrames=CustomSkins.LoadSpriteFrames(info.WorkingPath,Math.Max(1,info.WorkingFrames));
             }
-            customIdleCache[info.Key]=idle;
+            if(customIdleCache.Count>=4 && !customIdleCache.ContainsKey(info.Key)){
+            // Cap resident animated custom skin bitmaps so switching skins never leaks unbounded RAM.
+            customIdleCache.Clear();
+            customPressedCache.Clear();
+            customIdleFramesCache.Clear();
+            customLowFramesCache.Clear();
+            customWorkingFramesCache.Clear();
+        }
+        customIdleCache[info.Key]=idle;
             customPressedCache[info.Key]=pressed;
             customIdleFramesCache[info.Key]=idleFrames;
             customLowFramesCache[info.Key]=lowFrames;
@@ -493,6 +505,14 @@ internal sealed class MascotMedia {
         }
         if(!string.IsNullOrWhiteSpace(info.WorkingPath)){
             workingFrames=CustomSkins.LoadSpriteFrames(info.WorkingPath,Math.Max(1,info.WorkingFrames));
+        }
+        if(customIdleCache.Count>=4 && !customIdleCache.ContainsKey(info.Key)){
+            // Cap resident animated custom skin bitmaps so switching skins never leaks unbounded RAM.
+            customIdleCache.Clear();
+            customPressedCache.Clear();
+            customIdleFramesCache.Clear();
+            customLowFramesCache.Clear();
+            customWorkingFramesCache.Clear();
         }
         customIdleCache[info.Key]=idle;
         customPressedCache[info.Key]=pressed;
@@ -526,6 +546,7 @@ internal sealed class MascotMedia {
                     blinkImage=null;blinkLoaded=true;
                     currentSkinImageName=null;
                     selectedCustomKey=customSkin.Key;
+                    forcePortraitRefresh=false;
                     selectedPortrait=null;
                     portrait.Stretch=Stretch.Uniform;
                     UpdatePortraitSource();
@@ -535,7 +556,7 @@ internal sealed class MascotMedia {
             }
         }
         if(customSkin==null){
-            var skin=pinnedName==null?profile:(pinnedName=="Gemini"?null:ProfileFor(pinnedName));
+            var skin=pinnedName==null?profile:(string.Equals(pinnedName,"Gemini",StringComparison.OrdinalIgnoreCase)?null:ProfileFor(pinnedName));
             bool usedBuiltInCrawler=false;
             if(crawlerMode){
                 string targetName=(skin==null || string.IsNullOrWhiteSpace(skin.Image))?defaultImageName:skin.Image;
@@ -543,7 +564,7 @@ internal sealed class MascotMedia {
                 ImageSource[] crawlerFrames;
                 if(TryLoadBuiltInCrawlerFrames(targetName,out resolvedCrawler,out crawlerFrames)){
                     usedBuiltInCrawler=true;
-                    if(selectedCustomKey!=null || !activeBuiltInCrawler || !string.Equals(activeBuiltInCrawlerFile,resolvedCrawler,StringComparison.OrdinalIgnoreCase)){
+                    if(forcePortraitRefresh || selectedCustomKey!=null || !activeBuiltInCrawler || !string.Equals(activeBuiltInCrawlerFile,resolvedCrawler,StringComparison.OrdinalIgnoreCase)){
                         idleImage=crawlerFrames[0];
                         pressedImage=null;
                         activeIdleFrames=crawlerFrames;
@@ -554,6 +575,7 @@ internal sealed class MascotMedia {
                         selectedCustomKey=null;
                         activeBuiltInCrawler=true;
                         activeBuiltInCrawlerFile=resolvedCrawler;
+                        forcePortraitRefresh=false;
                         currentSkinImageName=null;
                         animFrameIndex=0;
                         lowImage=null;lowLoaded=true;
@@ -567,7 +589,7 @@ internal sealed class MascotMedia {
                     }
                 }
             }
-            if(!usedBuiltInCrawler && (selectedCustomKey!=null || activeBuiltInCrawler || skin!=selectedPortrait)){
+            if(!usedBuiltInCrawler && (forcePortraitRefresh || selectedCustomKey!=null || activeBuiltInCrawler || skin!=selectedPortrait)){
                 var image=skin==null?null:ReadImage(skin.Image);
                 idleImage=image??defaultImage;
                 currentSkinImageName=image==null?defaultImageName:skin.Image;
@@ -575,6 +597,7 @@ internal sealed class MascotMedia {
                 activeCustomSkin=null;
                 activeBuiltInCrawler=false;
                 activeBuiltInCrawlerFile=null;
+                forcePortraitRefresh=false;
                 activeIdleFrames=null;
                 activeLowFrames=null;
                 activeWorkingFrames=null;

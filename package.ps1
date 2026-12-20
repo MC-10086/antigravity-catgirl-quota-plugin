@@ -18,9 +18,9 @@ try {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $PSScriptRoot $entry),$entry)
         }
     } finally { $zip.Dispose() }
-    Copy-Item -LiteralPath $temp -Destination $target -Force
+    Move-Item -LiteralPath $temp -Destination $target -Force
     $digest = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllText($target+'.sha256',"$digest  $name"+[Environment]::NewLine)
+    [IO.File]::WriteAllText($target+'.sha256',"$digest  $name`n")
     Write-Output $target
 } finally {
     if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp }

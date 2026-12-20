@@ -163,7 +163,9 @@ internal sealed class Widget : Decorator, IDisposable {
     HwndSource surface;
     IntPtr host;
     int hostPid;
-    bool leader,expanded,retry,shown,closedForSession;
+    volatile bool leader,closedForSession;
+    bool expanded,retry,shown;
+    bool disposed;
     Task<Quota.Balance> inFlight;
     IntPtr queryHost;
     readonly Stopwatch queryAge=new Stopwatch();
@@ -495,10 +497,11 @@ internal sealed class Widget : Decorator, IDisposable {
         if(e.Reason==Microsoft.Win32.SessionSwitchReason.SessionUnlock)reattachNeeded=true;
     }
     void CancelPressState(){
-        bool wasDragging=dragging;
+        bool wasPressed=pressed,wasDragging=dragging;
         media.SetPressed(false);
         pointerSounds.Cancel();
-        if(pressed)AnimatePortrait(null);
+        if(!wasPressed && !wasDragging)return;
+        AnimatePortrait(null);
         pressed=false;dragging=false;
         SyncPatrolWallTransform(button.Width,button.Height);
         UpdateBreathingVisual();
@@ -1398,6 +1401,7 @@ internal sealed class Widget : Decorator, IDisposable {
             var g=groups[(start+step)%groups.Count];
             if(g==null || g.Entries==null)continue;
             foreach(var e in g.Entries){
+                if(e==null)continue;
                 var p=Quota.PeriodOf(e.Window,e.Label,e.Id);
                 if(p==Quota.Period.FiveHours && fh==null)fh=e;
                 else if(p==Quota.Period.Weekly && wk==null)wk=e;
@@ -1407,8 +1411,8 @@ internal sealed class Widget : Decorator, IDisposable {
         if(fh==null && wk==null)return;
         decimal primary=fh!=null && fh.Fraction.HasValue?fh.Fraction.Value:(wk!=null && wk.Fraction.HasValue?wk.Fraction.Value:1m);
         miniQuotaDot.Fill=primary<0.15m?MiniDotLow:(primary<0.40m?MiniDotMid:MiniDotHigh);
-        string s1=fh!=null?fh.Value:"";
-        string s2=wk!=null?wk.Value:"";
+        string s1=fh!=null?(fh.Value??""):"";
+        string s2=wk!=null?(wk.Value??""):"";
         miniQuotaText.Text=s1!="" && s2!=""?(s1+" | "+s2):(s1!=""?s1:s2);
     }
     internal void SetAgentWorking(bool active){
@@ -1607,6 +1611,7 @@ internal sealed class Widget : Decorator, IDisposable {
         SetPortraitFacing(PatrolFacingScale());
         SyncPatrolWallTransform(nextMascot.Width,nextMascot.Height);
         SyncPatrolEdgeChecks();
+        SyncSettingsWindow();
         if(host!=IntPtr.Zero && surface!=null && !surface.IsDisposed)Place(false);
         return true;
     }
@@ -1664,12 +1669,13 @@ internal sealed class Widget : Decorator, IDisposable {
                         int newLocalY=(int)Math.Round(boundsY*placedHostScale);
                         int newScreenX=origin.X+placedLocalX;
                         int newScreenY=origin.Y+newLocalY;
-                        placedLocalY=newLocalY;
-                        placedAt=mascotAt;
                         if(newScreenX!=lastX || newScreenY!=lastY){
                             if(SetWindowPos(surface.Handle,IntPtr.Zero,newScreenX,newScreenY,0,0,0x0215u)){
                                 lastX=newScreenX;lastY=newScreenY;
-                            }
+                                placedLocalY=newLocalY;placedAt=mascotAt;
+                            }else{Place(false);}
+                        }else{
+                            placedLocalY=newLocalY;placedAt=mascotAt;
                         }
                         return;
                     }
@@ -1713,13 +1719,14 @@ internal sealed class Widget : Decorator, IDisposable {
                     int newLocalX=(int)Math.Round(boundsX*placedHostScale);
                     int newScreenX=origin.X+newLocalX;
                     int newScreenY=origin.Y+placedLocalY;
-                    placedLocalX=newLocalX;
-                    placedAt=mascotAt;
                     if(newScreenX!=lastX || newScreenY!=lastY){
                         // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER
                         if(SetWindowPos(surface.Handle,IntPtr.Zero,newScreenX,newScreenY,0,0,0x0215u)){
                             lastX=newScreenX;lastY=newScreenY;
-                        }
+                            placedLocalX=newLocalX;placedAt=mascotAt;
+                        }else{Place(false);}
+                    }else{
+                        placedLocalX=newLocalX;placedAt=mascotAt;
                     }
                     return;
                 }
@@ -2081,7 +2088,7 @@ internal sealed class Widget : Decorator, IDisposable {
         var current=surface;
         try{
             var state=await Task.Run(()=>{try{return ApprovalPrompt.ReadWindow(window);}catch(Exception){return null;}});
-            if(closedForSession || current!=surface || !IsWindow(window))return;
+            if(closedForSession || current!=surface || !shown || !IsWindow(window) || !IsWindowVisible(window) || IsIconic(window))return;
             if(state!=null)ApprovalChanged(state.Waiting);
         }finally{checkingApproval=false;}
     }
@@ -2173,7 +2180,7 @@ internal sealed class Widget : Decorator, IDisposable {
                     return Tuple.Create(st,wins);
                 }catch(Exception){return null;}
             });
-            if(current!=surface || ticket!=generation || !shown || pressed || sizeMenu.IsOpen ||
+            if(closedForSession || current!=surface || !shown || pressed || sizeMenu.IsOpen ||
                GetForegroundWindow()!=window)return;
             if(result!=null){
                 var state=result.Item1;
@@ -2682,7 +2689,7 @@ internal sealed class Widget : Decorator, IDisposable {
     }
     readonly ModelSelectorEvents modelEvents=new ModelSelectorEvents();
     int modelRevision;
-    internal void Attach(IntPtr parent,int verifiedPid=0) {
+    internal void Attach(IntPtr parent,int verifiedPid=0,bool preserveModel=false) {
         UnhookHostEvents();
         if(surface!=null)surface.Dispose();
         shown=false;placedZoom=0;placedShowScale=0;placedShowAspect=0;placedShowInset=0;placedHostScale=0;placedSurfaceScale=Matrix.Identity;placedLocalX=0;placedLocalY=0;
@@ -2709,12 +2716,14 @@ internal sealed class Widget : Decorator, IDisposable {
             if(usageWindow!=null)usageWindow.Close();
             if(settingsWindow!=null)settingsWindow.Close();
             miniLeaveTimer.Stop();miniHovered=false;
+            if(button.IsMouseCaptured)button.ReleaseMouseCapture();
+            CancelPressState();
             surface=null;host=IntPtr.Zero;hostPid=0;shown=false;
             SetPortraitFacing(media.IsPatrolSkin?PatrolFacingScale():(dock.IsLeft?-1:1));
             StopMicroAnimations();
             UpdateBreathingVisual();
             UpdateMiniPeekVisual(false);
-            modelEvents.Watch(IntPtr.Zero,null);
+            if(!closedForSession)modelEvents.Watch(IntPtr.Zero,null);
             approvalPending=false;
             sizeMenu.IsOpen=false;
             inFlight=null;queryHost=IntPtr.Zero;
@@ -2724,7 +2733,7 @@ internal sealed class Widget : Decorator, IDisposable {
         HookHostEvents(parent);
         nextCheck=DateTime.MinValue;
         nextUiaCheck=DateTime.MinValue;
-        SetSelectedModel(null);
+        if(!preserveModel)SetSelectedModel(null);
         surface.SizeToContent=SizeToContent.Manual;
         surface.CompositionTarget.BackgroundColor=Colors.Transparent;
         ApplyRenderMode();
@@ -2743,6 +2752,8 @@ internal sealed class Widget : Decorator, IDisposable {
         shown=false;
         miniLeaveTimer.Stop();miniHovered=false;
         approvalPending=false;
+        if(button.IsMouseCaptured)button.ReleaseMouseCapture();
+        CancelPressState();
         SetPortraitFacing(media.IsPatrolSkin?PatrolFacingScale():(dock.IsLeft?-1:1));
         StopMicroAnimations();
         UpdateBreathingVisual();
@@ -2956,7 +2967,7 @@ internal sealed class Widget : Decorator, IDisposable {
             if(sizeMenu.IsOpen)sizeMenu.IsOpen=false;
             if(button.IsMouseCaptured)button.ReleaseMouseCapture();
             // The host can close between foreground discovery and child creation.
-            try { Attach(target,pid); } catch(System.ComponentModel.Win32Exception e) { ErrorLog.Write("Widget.Attach",e); return; }
+            try { Attach(target,pid,sameHost && preservedModel!=null); } catch(System.ComponentModel.Win32Exception e) { ErrorLog.Write("Widget.Attach",e); return; }
             if(preservedModel!=null){
                 currentModel=preservedModel;
                 media.Select(currentModel,pinnedName);
@@ -3007,11 +3018,20 @@ internal sealed class Widget : Decorator, IDisposable {
         if(settingsWindow!=null)settingsWindow.Close();
         sizeMenu.IsOpen=false;
         if(button.IsMouseCaptured)button.ReleaseMouseCapture();
+        media.SetPressed(false);
+        pressed=false;dragging=false;
         pointerSounds.Cancel();
         audio.Dispose();
         Collapse();
         modelEvents.Watch(IntPtr.Zero,null);
         if(surface!=null)surface.Dispose();
     }
-    public void Dispose(){CloseForSession();balanceChanged.Dispose();if(leader) singleton.ReleaseMutex();singleton.Dispose();}
+    public void Dispose(){
+        if(disposed)return;
+        disposed=true;
+        CloseForSession();
+        balanceChanged.Dispose();
+        if(leader)singleton.ReleaseMutex();
+        singleton.Dispose();
+    }
 }

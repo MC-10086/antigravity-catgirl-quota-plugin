@@ -55,13 +55,24 @@ internal static class CustomSkins {
     internal static readonly string DefaultFolder=Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QuotaBuddy","skins");
 
+    static readonly HashSet<string> ReservedDeviceNames=new HashSet<string>(StringComparer.OrdinalIgnoreCase){
+        "CON","PRN","AUX","NUL",
+        "COM1","COM2","COM3","COM4","COM5","COM6","COM7","COM8","COM9",
+        "LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9"
+    };
+
     internal static bool IsSafeSkinId(string id){
         if(string.IsNullOrWhiteSpace(id) || id.Length>48)return false;
+        if(id!=id.Trim(' ','.'))return false;
         if(id=="." || id==".." || id.Contains(".."))return false;
         foreach(char ch in id){
             if(ch=='/' || ch=='\\' || ch==':' || ch=='*' || ch=='?' || ch=='"' || ch=='<' || ch=='>' || ch=='|' || ch<0x20)
                 return false;
         }
+        string stem=id;
+        int dot=stem.IndexOf('.');
+        if(dot>=0)stem=stem.Substring(0,dot);
+        if(ReservedDeviceNames.Contains(stem))return false;
         return true;
     }
 
@@ -293,7 +304,13 @@ internal static class CustomSkins {
             // Allow dropping loose PNGs (including Chinese/Unicode filenames) directly into skins\.
             foreach(string png in Directory.EnumerateFiles(rootFull,"*.png")){
                 string stem=Path.GetFileNameWithoutExtension(png);
-                if(string.IsNullOrWhiteSpace(stem) || stem.EndsWith(".pressed",StringComparison.OrdinalIgnoreCase))continue;
+                if(string.IsNullOrWhiteSpace(stem) ||
+                   stem.EndsWith(".pressed",StringComparison.OrdinalIgnoreCase) ||
+                   stem.EndsWith(".low",StringComparison.OrdinalIgnoreCase) ||
+                   stem.EndsWith(".working",StringComparison.OrdinalIgnoreCase) ||
+                   stem.EndsWith(".doze",StringComparison.OrdinalIgnoreCase) ||
+                   stem.EndsWith(".blink",StringComparison.OrdinalIgnoreCase) ||
+                   stem.EndsWith(".crawler",StringComparison.OrdinalIgnoreCase))continue;
                 if(!IsSafeSkinId(stem))continue;
                 if(result.Exists(s=>string.Equals(s.Id,stem,StringComparison.OrdinalIgnoreCase)))continue;
                 string pressed=Path.Combine(rootFull,stem+".pressed.png");
@@ -381,6 +398,7 @@ internal static class CustomSkins {
                        !fn.EndsWith(".low.png",StringComparison.OrdinalIgnoreCase) &&
                        !fn.EndsWith(".working.png",StringComparison.OrdinalIgnoreCase) &&
                        !fn.StartsWith("show_",StringComparison.OrdinalIgnoreCase) &&
+                       !string.Equals(fn,"pressed.png",StringComparison.OrdinalIgnoreCase) &&
                        !string.Equals(fn,"low.png",StringComparison.OrdinalIgnoreCase) &&
                        !string.Equals(fn,"working.png",StringComparison.OrdinalIgnoreCase)){idlePath=file;break;}
                 }
@@ -442,7 +460,10 @@ internal static class CustomSkins {
     static double ReadDouble(Dictionary<string,object> dict,string key,double fallback){
         object v=ReadObj(dict,key);
         if(v==null)return fallback;
-        try{return Convert.ToDouble(v,System.Globalization.CultureInfo.InvariantCulture);}catch(Exception){return fallback;}
+        try{
+            double val=Convert.ToDouble(v,System.Globalization.CultureInfo.InvariantCulture);
+            return (double.IsNaN(val) || double.IsInfinity(val))?fallback:val;
+        }catch(Exception){return fallback;}
     }
 
     static bool ReadBool(Dictionary<string,object> dict,string key,bool fallback){
@@ -507,18 +528,19 @@ internal static class CustomSkins {
         try{
             string rootFull=Path.GetFullPath(rootDir).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
             string dir=Path.GetFullPath(Path.Combine(rootFull,id));
-            if(dir.StartsWith(rootFull,StringComparison.OrdinalIgnoreCase) && Directory.Exists(dir)){
+            if(dir.Length>rootFull.Length && dir.StartsWith(rootFull,StringComparison.OrdinalIgnoreCase) && Directory.Exists(dir)){
                 Directory.Delete(dir,true);
                 return true;
             }
             string loose=Path.GetFullPath(Path.Combine(rootFull,id+".png"));
-            if(loose.StartsWith(rootFull,StringComparison.OrdinalIgnoreCase) && File.Exists(loose)){
+            if(loose.Length>rootFull.Length && loose.StartsWith(rootFull,StringComparison.OrdinalIgnoreCase) && File.Exists(loose)){
                 File.Delete(loose);
                 string loosePressed=Path.GetFullPath(Path.Combine(rootFull,id+".pressed.png"));
-                if(File.Exists(loosePressed))File.Delete(loosePressed);
+                if(loosePressed.Length>rootFull.Length && loosePressed.StartsWith(rootFull,StringComparison.OrdinalIgnoreCase) && File.Exists(loosePressed))
+                    File.Delete(loosePressed);
                 return true;
             }
-        }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}catch(NotSupportedException){}
         return false;
     }
 
