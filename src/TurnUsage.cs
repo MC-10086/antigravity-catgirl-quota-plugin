@@ -62,7 +62,7 @@ internal static class TurnUsage {
             bool includeAll=AlertSettings.Load(AlertSettings.DefaultPath).ShowAllModels;
             using(var self=Process.GetCurrentProcess()){
                 Sample sample=null;
-                Quota.ReadForSession(self.SessionId,7500,(json,serverPid)=>{sample=Parse(json,serverPid,includeAll);return "";});
+                Quota.ReadForSession(self.SessionId,4000,(json,serverPid)=>{sample=Parse(json,serverPid,includeAll);return "";});
                 return sample;
             }
         }catch(Exception){return null;}
@@ -333,9 +333,40 @@ internal static class TurnUsage {
             }
             return false;
         }
+        int startStep=-1,invocation,step;
+        bool firstInvocation=!end && TryIntField(meta,"invocationNum",0,out invocation) && invocation==0;
+        Dictionary<Guid,Quota.ConversationInfo> preProbedPeers=null;
+        if(firstInvocation && probe!=null && !string.IsNullOrEmpty(folder) && Directory.Exists(folder)){
+            var peerIds=new List<Guid>();
+            var selfPath=Path.Combine(folder,id.ToString("N")+".turn");
+            var nowScan=DateTime.UtcNow;
+            var activeScanCutoff=nowScan.Subtract(WaitingActiveWindow);
+            locked(()=>{
+                var scanJson=new JavaScriptSerializer();
+                foreach(var other in Directory.EnumerateFiles(folder,"*.turn")){
+                    if(string.Equals(other,selfPath,StringComparison.OrdinalIgnoreCase) || !StateName.IsMatch(Path.GetFileName(other)))continue;
+                    DateTime peerMtime;
+                    try{peerMtime=File.GetLastWriteTimeUtc(other);}
+                    catch(IOException){continue;}
+                    catch(UnauthorizedAccessException){continue;}
+                    if(peerMtime<activeScanCutoff)continue;
+                    var peer=ReadTurn(other,scanJson);
+                    Guid peerId;
+                    if(peer!=null && IsTurnActive(peer,peerMtime,nowScan,serverPid) && TryParseTurnId(other,out peerId))
+                        peerIds.Add(peerId);
+                }
+                return false;
+            });
+            if(peerIds.Count>0){
+                preProbedPeers=new Dictionary<Guid,Quota.ConversationInfo>();
+                foreach(var peerId in peerIds)preProbedPeers[peerId]=probe(peerId);
+            }
+        }
+        Func<Guid,Quota.ConversationInfo> lockedProbe=null;
+        if(preProbedPeers!=null){
+            lockedProbe=peerId=>{Quota.ConversationInfo info;return preProbedPeers.TryGetValue(peerId,out info)?info:null;};
+        }
         return locked(()=>{
-            int startStep=-1,invocation,step;
-            bool firstInvocation=!end && TryIntField(meta,"invocationNum",0,out invocation) && invocation==0;
             if(firstInvocation && TryIntField(meta,"initialNumSteps",0,out step) && step>=0)startStep=step;
             string reason=Quota.Text(meta,"terminationReason");
             bool canceled=end && IsTerminalCancelReason(reason);
@@ -355,7 +386,7 @@ internal static class TurnUsage {
                     modelName=UsageHistory.ReadModelFromTranscript(transcript,artifacts);
                 }
             }
-            if(!RecordCore(folder,id,end,idle,capture,startStep,firstInvocation,serverPid,historyPath,modelName,canceled,probe))return false;
+            if(!RecordCore(folder,id,end,idle,capture,startStep,firstInvocation,serverPid,historyPath,modelName,canceled,lockedProbe))return false;
             if(onSettled!=null)onSettled();
             return true;
         });
@@ -499,7 +530,7 @@ internal static class TurnUsage {
         foreach(string existing in Directory.EnumerateFiles(folder,"*.notice")){
             if(!StateName.IsMatch(Path.GetFileName(existing)))continue;
             try{
-                if(File.ReadAllText(existing).EndsWith(sessionTag,StringComparison.Ordinal))File.Delete(existing);
+                if((ReadTextShared(existing)??"").EndsWith(sessionTag,StringComparison.Ordinal))File.Delete(existing);
             }catch(IOException){}catch(UnauthorizedAccessException){}
         }
         Write(Path.Combine(folder,now.Ticks.ToString("D19")+"-"+Guid.NewGuid().ToString("N")+".notice"),

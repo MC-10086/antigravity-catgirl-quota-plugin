@@ -61,6 +61,8 @@ internal sealed class Widget : Decorator, IDisposable {
     readonly MenuItem goodGirlFormItem=new MenuItem{Header="好女孩",IsCheckable=true,IsChecked=true};
     readonly MenuItem crawlerFormItem=new MenuItem{Header="！？区区？！",IsCheckable=true,IsChecked=false};
     readonly MenuItem appearanceMenu=new MenuItem{Header="角色形象"};
+    const string AiStudioBillingUrl="https://aistudio.google.com/billing";
+    readonly MenuItem apiBillingItem=new MenuItem{Header="AI Studio 账单",Visibility=Visibility.Collapsed};
     readonly MenuItem miniPeekItem=new MenuItem{Header="边缘迷你探头",IsCheckable=true,IsChecked=false};
     readonly MenuItem showAllModelsItem=new MenuItem{Header="显示全部模型额度",IsCheckable=true,IsChecked=false};
     readonly MenuItem patrolPauseItem=new MenuItem{Header="暂停巡逻",IsCheckable=true,IsChecked=false};
@@ -376,6 +378,9 @@ internal sealed class Widget : Decorator, IDisposable {
         var openUsage=new MenuItem{Header="用量账本与趋势"};
         openUsage.Click+=(s,e)=>OpenUsageWindow();
         sizeMenu.Items.Add(openUsage);
+        apiBillingItem.ToolTip="在浏览器中打开 Google AI Studio 账单页（使用个人 Gemini API Key 时可在设置中心开启）";
+        apiBillingItem.Click+=(s,e)=>OpenAiStudioBilling();
+        sizeMenu.Items.Add(apiBillingItem);
         miniPeekItem.Click+=(s,e)=>{
             alerts.MiniPeek=miniPeekItem.IsChecked;
             alerts.Save(alertsPath);
@@ -882,12 +887,7 @@ internal sealed class Widget : Decorator, IDisposable {
         if(media.IsPatrolCustomSkin(name) && !alerts.CrawlerMode){
             alerts.CrawlerMode=true;
             needFormSync=true;
-        }else if(alerts.CrawlerMode && (
-            string.Equals(name,"Hydrogen",StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(name,"Carbon",StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(name,"Argon",StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(name,"Claude娘",StringComparison.OrdinalIgnoreCase) ||
-            (!string.IsNullOrWhiteSpace(name) && name.StartsWith(CustomSkinInfo.IdPrefix,StringComparison.OrdinalIgnoreCase) && !media.IsPatrolCustomSkin(name)))){
+        }else if(alerts.CrawlerMode && IsGoodGirlOnlySkin(name)){
             alerts.CrawlerMode=false;
             needFormSync=true;
         }
@@ -946,6 +946,11 @@ internal sealed class Widget : Decorator, IDisposable {
         if(media.IsPatrolCustomSkin(stored) && !alerts.CrawlerMode){
             alerts.CrawlerMode=true;
             media.SetCrawlerMode(true);
+            SyncFormMenuChecks();
+            alerts.Save(alertsPath);
+        }else if(alerts.CrawlerMode && IsGoodGirlOnlySkin(stored)){
+            alerts.CrawlerMode=false;
+            media.SetCrawlerMode(false);
             SyncFormMenuChecks();
             alerts.Save(alertsPath);
         }
@@ -1147,6 +1152,13 @@ internal sealed class Widget : Decorator, IDisposable {
         usageWindow.Closed+=(s,e)=>usageWindow=null;
         usageWindow.Show();
     }
+    bool IsGoodGirlOnlySkin(string name){
+        return string.Equals(name,"Hydrogen",StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name,"Carbon",StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name,"Argon",StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name,"Claude娘",StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(name) && name.StartsWith(CustomSkinInfo.IdPrefix,StringComparison.OrdinalIgnoreCase) && !media.IsPatrolCustomSkin(name));
+    }
     void SyncSettingsWindow(){
         if(settingsWindow!=null)settingsWindow.SyncFromHost();
     }
@@ -1158,6 +1170,7 @@ internal sealed class Widget : Decorator, IDisposable {
         nextRefillCheck=DateTime.MinValue;
         if(balanceBubble)LoadBalance();
         else if(shown)ReadBalance();
+        SyncSettingsWindow();
     }
     internal void SetDockEdge(string edgeName){
         string targetEdge=string.IsNullOrWhiteSpace(edgeName)?"Right":edgeName.Trim();
@@ -1233,6 +1246,7 @@ internal sealed class Widget : Decorator, IDisposable {
                 bool removed=CustomSkins.Remove(skinsDir,id);
                 if(!removed)return false;
                 string removedKey=CustomSkinInfo.IdPrefix+id;
+                string prevShowId=string.Equals(pinnedName,removedKey,StringComparison.OrdinalIgnoreCase)?null:media.ActiveShowId;
                 customIconCache.Clear();
                 media.ReloadCustomSkins(skinsDir);
                 RebuildAppearanceMenu();
@@ -1240,6 +1254,7 @@ internal sealed class Widget : Decorator, IDisposable {
                     ChooseAppearance(null);
                 }else{
                     media.Select(currentModel,pinnedName);
+                    if(prevShowId!=null)media.SetActiveShow(prevShowId);
                     RebuildShowMenu();
                     SyncPatrolTimersAndMenu();
                     if(shown){placedZoom=0;Place(true);}
@@ -1250,7 +1265,7 @@ internal sealed class Widget : Decorator, IDisposable {
                 if(string.IsNullOrWhiteSpace(skinsDir))return;
                 try{
                     Directory.CreateDirectory(skinsDir);
-                    Process.Start(new ProcessStartInfo{FileName=skinsDir,UseShellExecute=true});
+                    using(Process.Start(new ProcessStartInfo{FileName=skinsDir,UseShellExecute=true})){}
                 }catch(Exception){}
             },
             GetAlerts=()=>alerts,
@@ -1267,6 +1282,7 @@ internal sealed class Widget : Decorator, IDisposable {
                 alerts.MultiSession=next.MultiSession;
                 alerts.SoftwareRender=next.SoftwareRender;
                 alerts.MicroAnim=next.MicroAnim;
+                alerts.ApiBillingShortcut=next.ApiBillingShortcut;
                 if(!alerts.MicroAnim){
                     StopMicroAnimations();
                 }
@@ -1277,6 +1293,7 @@ internal sealed class Widget : Decorator, IDisposable {
                 }
                 miniPeekItem.IsChecked=alerts.MiniPeek;
                 showAllModelsItem.IsChecked=alerts.ShowAllModels;
+                apiBillingItem.Visibility=alerts.ApiBillingShortcut?Visibility.Visible:Visibility.Collapsed;
                 if(renderChanged)ApplyRenderMode();
                 if(showAllChanged)ApplyShowAllModels(alerts.ShowAllModels);
                 else alerts.Save(alertsPath);
@@ -1335,12 +1352,20 @@ internal sealed class Widget : Decorator, IDisposable {
         SyncFormMenuChecks();
         miniPeekItem.IsChecked=alerts.MiniPeek;
         showAllModelsItem.IsChecked=alerts.ShowAllModels;
+        apiBillingItem.Visibility=alerts.ApiBillingShortcut?Visibility.Visible:Visibility.Collapsed;
         SyncPatrolEdgeChecks();
         ApplyRenderMode();
         SyncSettingsWindow();
         if(!alerts.MicroAnim)StopMicroAnimations();
         UpdateBreathingVisual();
         UpdateMiniPeekVisual(false);
+    }
+    internal static void OpenAiStudioBilling(){
+        try{
+            using(Process.Start(new ProcessStartInfo(AiStudioBillingUrl){UseShellExecute=true})){}
+        }catch(Exception ex){
+            ErrorLog.Write("Widget.OpenAiStudioBilling",ex);
+        }
     }
     void SetMiniHover(bool hovered){
         miniLeaveTimer.Stop();
@@ -1421,14 +1446,15 @@ internal sealed class Widget : Decorator, IDisposable {
     internal void SetActiveTurnCount(int count){
         int normalized=Math.Max(0,count);
         bool active=normalized>0;
-        bool finished=agentWorking && !active;
-        bool changed=active!=agentWorking || normalized!=activeTurnCount;
+        bool wasWorking=agentWorking;
+        bool finished=wasWorking && !active;
+        bool changed=active!=wasWorking || normalized!=activeTurnCount;
         activeTurnCount=normalized;
         agentWorking=active;
         media.SetWorking(active);
-        if(changed)spriteAnimOriginElapsed=lifetime.Elapsed;
+        if(active!=wasWorking && !media.IsPlayingShow)spriteAnimOriginElapsed=lifetime.Elapsed;
         if(active){
-            nextUiaCheck=DateTime.MinValue;
+            if(!wasWorking)nextUiaCheck=DateTime.MinValue;
             NoteActivity(false);
         }
         UpdateBreathingVisual();
@@ -1737,7 +1763,6 @@ internal sealed class Widget : Decorator, IDisposable {
     void StopMicroAnimations(){
         StopBlink();
         SetDozingVisual(false,false);
-        SetPatrolRenderHook(false);
         twitchRotate.BeginAnimation(RotateTransform.AngleProperty,null);
         twitchRotate.Angle=0;
         nextBlinkAt=TimeSpan.Zero;
@@ -2166,7 +2191,7 @@ internal sealed class Widget : Decorator, IDisposable {
         nextUiaCheck=now.AddSeconds(fastUia?1.5:8.0);
         checkingApproval=true;
         var current=surface;var window=host;
-        int ticket=generation,modelTicket=modelRevision;
+        int modelTicket=modelRevision;
         bool scanMulti=alerts.MultiSession && (now>=nextMultiScan || activeTurnCount>=2 || otherWaitingCount>0);
         if(scanMulti)nextMultiScan=now.AddSeconds(activeTurnCount>=2 || otherWaitingCount>0?4.0:10.0);
         try{
@@ -2188,7 +2213,7 @@ internal sealed class Widget : Decorator, IDisposable {
                     ApplyModelSnapshot(state.Model,modelTicket);
                     ApprovalChanged(state.Waiting);
                 }
-                if(result.Item2!=null){
+                if(alerts.MultiSession && result.Item2!=null){
                     latestWindows=result.Item2;
                     int others=0;
                     foreach(var w in latestWindows)if(!w.IsCurrent && w.WaitingApproval)others++;
@@ -2711,15 +2736,13 @@ internal sealed class Widget : Decorator, IDisposable {
         surface.Disposed+=(s,e)=>{
             if(s!=surface)return;
             UnhookHostEvents();
-            if(quoteEditor!=null)quoteEditor.Close();
-            if(soundEditor!=null)soundEditor.Close();
-            if(usageWindow!=null)usageWindow.Close();
-            if(settingsWindow!=null)settingsWindow.Close();
+            var qe=quoteEditor;var se=soundEditor;var uw=usageWindow;var sw=settingsWindow;
             miniLeaveTimer.Stop();miniHovered=false;
             if(button.IsMouseCaptured)button.ReleaseMouseCapture();
             CancelPressState();
             surface=null;host=IntPtr.Zero;hostPid=0;shown=false;
             SetPortraitFacing(media.IsPatrolSkin?PatrolFacingScale():(dock.IsLeft?-1:1));
+            SetPatrolRenderHook(false);
             StopMicroAnimations();
             UpdateBreathingVisual();
             UpdateMiniPeekVisual(false);
@@ -2728,6 +2751,10 @@ internal sealed class Widget : Decorator, IDisposable {
             sizeMenu.IsOpen=false;
             inFlight=null;queryHost=IntPtr.Zero;
             SuspendBubble();
+            if(qe!=null)qe.Close();
+            if(se!=null)se.Close();
+            if(uw!=null)uw.Close();
+            if(sw!=null)sw.Close();
         };
         host=parent;hostPid=verifiedPid;
         HookHostEvents(parent);
@@ -2755,6 +2782,7 @@ internal sealed class Widget : Decorator, IDisposable {
         if(button.IsMouseCaptured)button.ReleaseMouseCapture();
         CancelPressState();
         SetPortraitFacing(media.IsPatrolSkin?PatrolFacingScale():(dock.IsLeft?-1:1));
+        SetPatrolRenderHook(false);
         StopMicroAnimations();
         UpdateBreathingVisual();
         UpdateMiniPeekVisual(false);
@@ -3005,6 +3033,7 @@ internal sealed class Widget : Decorator, IDisposable {
         SaveLayout();
         closedForSession=true;
         SetPortraitFacing(media.IsPatrolSkin?PatrolFacingScale():(dock.IsLeft?-1:1));
+        SetPatrolRenderHook(false);
         StopMicroAnimations();
         UpdateBreathingVisual();
         UpdateMiniPeekVisual(false);

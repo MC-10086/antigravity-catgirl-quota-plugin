@@ -203,6 +203,7 @@ internal static class Program {
                 }
             }
         } catch(Exception e) {
+            ErrorLog.Write("Serve",e);
             try{Console.Error.WriteLine(e.GetType().Name);}catch(IOException){}catch(ObjectDisposedException){}
         }
         finally {app.Dispatcher.BeginInvoke(new Action(()=>app.Shutdown()));}

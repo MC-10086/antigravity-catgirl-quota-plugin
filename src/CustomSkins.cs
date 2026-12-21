@@ -228,26 +228,58 @@ internal static class CustomSkins {
         return flat;
     }
 
+    static BitmapSource DecodeSpriteSheet(string path,int count){
+        if(string.IsNullOrWhiteSpace(path) || !File.Exists(path))return null;
+        try{
+            var info=new FileInfo(path);
+            if(info.Length<=0 || info.Length>MaxSourceBytes)return null;
+            using(var fs=File.OpenRead(path)){
+                var probe=BitmapDecoder.Create(fs,BitmapCreateOptions.DelayCreation|BitmapCreateOptions.IgnoreColorProfile,BitmapCacheOption.None);
+                if(probe.Frames==null || probe.Frames.Count==0)return null;
+                int origW=probe.Frames[0].PixelWidth;
+                int origH=probe.Frames[0].PixelHeight;
+                if(origW<=0 || origH<=0 || origW>MaxSourceDimension || origH>MaxSourceDimension || (long)origW*origH>MaxSourcePixels)return null;
+                double scale=Math.Min(1.0,Math.Min((double)MaxStoredDimension/origH,(double)(MaxStoredDimension*count)/origW));
+                fs.Position=0;
+                if(scale<0.9999){
+                    var img=new BitmapImage();
+                    img.BeginInit();
+                    img.CacheOption=BitmapCacheOption.OnLoad;
+                    img.CreateOptions=BitmapCreateOptions.IgnoreColorProfile;
+                    img.DecodePixelWidth=Math.Max(count,(int)Math.Floor(origW*scale));
+                    img.StreamSource=fs;
+                    img.EndInit();
+                    img.Freeze();
+                    return img;
+                }
+                var dec=BitmapDecoder.Create(fs,BitmapCreateOptions.IgnoreColorProfile,BitmapCacheOption.OnLoad);
+                if(dec.Frames==null || dec.Frames.Count==0)return null;
+                var frame=dec.Frames[0];
+                if(frame.CanFreeze && !frame.IsFrozen)frame.Freeze();
+                return frame;
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(FormatException){}catch(NotSupportedException){}catch(OverflowException){}catch(ArgumentException){}
+        return null;
+    }
+
     internal static ImageSource[] LoadSpriteFrames(string path,int frameCount){
         if(string.IsNullOrWhiteSpace(path) || !File.Exists(path))return null;
         int count=Math.Max(1,Math.Min(64,frameCount));
-        int maxSide=count>1?MaxSourceDimension:MaxStoredDimension*2;
-        var sheet=DecodeBitmap(path,maxSide);
-        if(sheet==null || sheet.PixelWidth<=0 || sheet.PixelHeight<=0)return null;
         if(count<=1){
+            var singleSheet=DecodeBitmap(path,MaxStoredDimension*2);
+            if(singleSheet==null || singleSheet.PixelWidth<=0 || singleSheet.PixelHeight<=0)return null;
             Int32Rect crop;
-            var single=MaterializeBitmap(DownscaleIfNeeded(AutoCropAlpha(sheet,out crop),MaxStoredDimension));
+            var single=MaterializeBitmap(DownscaleIfNeeded(AutoCropAlpha(singleSheet,out crop),MaxStoredDimension));
             return single==null?null:new ImageSource[]{single};
         }
+        var sheet=DecodeSpriteSheet(path,count);
+        if(sheet==null || sheet.PixelWidth<=0 || sheet.PixelHeight<=0)return null;
         int cellW=sheet.PixelWidth/count;
         int cellH=sheet.PixelHeight;
         if(cellW<=0 || cellH<=0)return null;
-        BitmapSource bgra=sheet.Format==PixelFormats.Bgra32
-            ?sheet
-            :new FormatConvertedBitmap(sheet,PixelFormats.Bgra32,null,0);
         var frames=new ImageSource[count];
         for(int i=0;i<count;i++){
-            var cell=new CroppedBitmap(bgra,new Int32Rect(i*cellW,0,cellW,cellH));
+            var cell=new CroppedBitmap(sheet,new Int32Rect(i*cellW,0,cellW,cellH));
             var sized=DownscaleIfNeeded(cell,MaxStoredDimension);
             frames[i]=MaterializeBitmap(sized);
         }

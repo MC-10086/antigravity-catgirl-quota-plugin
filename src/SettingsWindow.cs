@@ -41,11 +41,11 @@ internal sealed class SettingsWindow : EditorWindow {
     readonly Slider zoomSlider;
     readonly TextBlock zoomLabel;
     readonly Button btnLeft,btnRight,btnTop,btnBottom,btnGoodGirlForm,btnCrawlerForm;
-    readonly CheckBox chkMiniPeek,chkSoftwareRender,chkShowAll,chkRefill,chkWeeklyReset,chkApproval,chkWorking,chkMicroAnim,chkMultiSession;
+    readonly CheckBox chkMiniPeek,chkSoftwareRender,chkShowAll,chkApiBilling,chkRefill,chkWeeklyReset,chkApproval,chkWorking,chkMicroAnim,chkMultiSession;
     readonly StackPanel skinListPanel=new StackPanel();
     readonly TextBlock skinStatus=new TextBlock{FontSize=12,Margin=new Thickness(0,6,0,0),TextWrapping=TextWrapping.Wrap};
-    bool syncing;
-    int activeTab;
+    bool syncing,closed;
+    int activeTab,syncSeq;
 
     internal SettingsWindow(SettingsHost host,ResourceDictionary theme,bool dark) : base(theme,dark) {
         this.host=host;
@@ -53,6 +53,7 @@ internal sealed class SettingsWindow : EditorWindow {
         Width=660;Height=470;MinWidth=580;MinHeight=410;
         ResizeMode=ResizeMode.CanResizeWithGrip;
         ShowInTaskbar=true;
+        Closed+=(s,e)=>closed=true;
 
         var root=new DockPanel{LastChildFill=true};
 
@@ -184,6 +185,7 @@ internal sealed class SettingsWindow : EditorWindow {
         // Pane 2: Quota & Alerts
         var paneAlerts=new StackPanel();
         chkShowAll=MakeCheckBox("显示全部模型额度（含 Claude / GPT 等分组）",()=>PushAlerts());
+        chkApiBilling=MakeCheckBox("显示「AI Studio 账单」右键入口（使用个人 Gemini API Key 时开启）",()=>PushAlerts());
         chkRefill=MakeCheckBox("额度 100% 满血回满弹窗提醒（含后台退避探测）",()=>PushAlerts());
         chkWeeklyReset=MakeCheckBox("官方 / 提前每周额度重置提醒（含后台低频巡检）",()=>PushAlerts());
         chkApproval=MakeCheckBox("审批提示音与后台 Windows 原生通知",()=>PushAlerts());
@@ -191,6 +193,7 @@ internal sealed class SettingsWindow : EditorWindow {
         chkMicroAnim=MakeCheckBox("轻量微动画（待机眨眼 / 工作中抖耳 / 久置打瞌睡）",()=>PushAlerts());
         chkMultiSession=MakeCheckBox("多会话并发计数与待审批窗口聚合切窗",()=>PushAlerts());
         paneAlerts.Children.Add(MakeCheckCard(chkShowAll,"关闭时仅聚焦当前账户 Gemini 套餐额度；开启后同步展示第三方模型额度。"));
+        paneAlerts.Children.Add(MakeCheckCard(chkApiBilling,"默认关闭；如果你在反重力设置里填入了个人 Gemini API Key，开启后右键菜单会显示直达 Google AI Studio 账单页的快捷入口（插件不读取或保存你的 API Key）。"));
         paneAlerts.Children.Add(MakeCheckCard(chkRefill,"额度消耗后后台低频监测重置，满血瞬间弹原生通知并支持一键切回。"));
         paneAlerts.Children.Add(MakeCheckCard(chkWeeklyReset,"谷歌给全员重置每周额度或提前恢复时，第一时间弹窗通知并在切回窗口时由猫猫报喜（后台每 15 分钟低频巡检，即使重置后已消耗少许额度也能识别）。"));
         paneAlerts.Children.Add(MakeCheckCard(chkApproval,"前台播放柔和轻音，切到其他软件时改为 Windows 通知中心提醒。"));
@@ -312,9 +315,9 @@ internal sealed class SettingsWindow : EditorWindow {
     }
 
     void SetFormMode(bool crawler){
+        int seq=syncSeq;
         if(host.SetCrawlerMode!=null)host.SetCrawlerMode(crawler);
-        UpdateFormButtons();
-        RebuildSkinList();
+        if(syncSeq==seq){UpdateFormButtons();RebuildSkinList();}
     }
 
     void UpdateFormButtons(){
@@ -326,9 +329,10 @@ internal sealed class SettingsWindow : EditorWindow {
     }
 
     void SetDockEdge(string edge){
+        int seq=syncSeq;
         if(host.SetDockEdge!=null)host.SetDockEdge(edge);
         else if(host.SetLeftDock!=null)host.SetLeftDock(string.Equals(edge,"Left",StringComparison.OrdinalIgnoreCase));
-        UpdateDockButtons();
+        if(syncSeq==seq)UpdateDockButtons();
     }
 
     void UpdateDockButtons(){
@@ -343,8 +347,10 @@ internal sealed class SettingsWindow : EditorWindow {
 
     void PushAlerts(){
         if(host.ApplyAlerts==null)return;
+        var cur=host.GetAlerts!=null?(host.GetAlerts()??new AlertSettings()):new AlertSettings();
         var next=new AlertSettings{
             ShowAllModels=chkShowAll.IsChecked==true,
+            ApiBillingShortcut=chkApiBilling.IsChecked==true,
             RefillToast=chkRefill.IsChecked==true,
             WeeklyResetAlert=chkWeeklyReset.IsChecked==true,
             ApprovalAlert=chkApproval.IsChecked==true,
@@ -352,12 +358,15 @@ internal sealed class SettingsWindow : EditorWindow {
             MicroAnim=chkMicroAnim.IsChecked==true,
             MiniPeek=chkMiniPeek.IsChecked==true,
             MultiSession=chkMultiSession.IsChecked==true,
-            SoftwareRender=chkSoftwareRender.IsChecked==true
+            SoftwareRender=chkSoftwareRender.IsChecked==true,
+            CrawlerMode=cur.CrawlerMode,
+            PatrolLoop=cur.PatrolLoop
         };
         host.ApplyAlerts(next);
     }
 
     internal void SyncFromHost(){
+        syncSeq++;
         syncing=true;
         try{
             double z=host.GetZoom!=null?host.GetZoom():100;
@@ -369,6 +378,7 @@ internal sealed class SettingsWindow : EditorWindow {
             chkMiniPeek.IsChecked=a.MiniPeek;
             chkSoftwareRender.IsChecked=a.SoftwareRender;
             chkShowAll.IsChecked=a.ShowAllModels;
+            chkApiBilling.IsChecked=a.ApiBillingShortcut;
             chkRefill.IsChecked=a.RefillToast;
             chkWeeklyReset.IsChecked=a.WeeklyResetAlert;
             chkApproval.IsChecked=a.ApprovalAlert;
@@ -416,16 +426,18 @@ internal sealed class SettingsWindow : EditorWindow {
         var dock=new DockPanel{LastChildFill=true};
         var actions=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
         var useBtn=MakeActionButton(selected?"当前使用":"切换",selected,()=>{
+            int seq=syncSeq;
             if(host.SelectSkin!=null)host.SelectSkin(key);
-            RebuildSkinList();
+            if(syncSeq==seq)RebuildSkinList();
         });
         useBtn.IsEnabled=!selected;
         actions.Children.Add(useBtn);
         if(canDelete){
             var delBtn=MakeActionButton("删除",false,()=>{
+                int seq=syncSeq;
                 if(host.DeleteSkin!=null && host.DeleteSkin(customId)){
                     skinStatus.Text="已移除自定义皮肤："+title;
-                    RebuildSkinList();
+                    if(syncSeq==seq)RebuildSkinList();
                 }
             });
             delBtn.Margin=new Thickness(6,0,0,0);
@@ -450,6 +462,7 @@ internal sealed class SettingsWindow : EditorWindow {
             Filter="PNG / 图片文件 (*.png;*.webp;*.bmp)|*.png;*.webp;*.bmp|所有文件 (*.*)|*.*"
         };
         if(dlg.ShowDialog(this)!=true)return;
+        if(closed || !IsLoaded)return;
         string idlePath=dlg.FileName;
         string pressedPath=null;
         string sibPressed=Path.ChangeExtension(idlePath,".pressed.png");

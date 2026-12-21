@@ -455,6 +455,79 @@ internal static class WindowsCompatAudit {
         }
     }
 
+    static void TestApiBillingShortcut(){
+        string dir=Path.Combine(Path.GetTempPath(),"qb-apibilling-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try{
+            string alertsFile=Path.Combine(dir,"alerts.txt");
+            Check(!AlertSettings.Load(alertsFile).ApiBillingShortcut,"ApiBillingShortcut defaults to false on fresh install");
+            File.WriteAllText(alertsFile,"showAllModels=1\r\n");
+            Check(!AlertSettings.Load(alertsFile).ApiBillingShortcut,"ApiBillingShortcut defaults to false for legacy alerts.txt");
+            new AlertSettings{ApiBillingShortcut=true,ShowAllModels=true}.Save(alertsFile);
+            var reloaded=AlertSettings.Load(alertsFile);
+            Check(reloaded.ApiBillingShortcut && reloaded.ShowAllModels,"ApiBillingShortcut round-trips cleanly through alerts.txt");
+
+            var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+            using(var w=new Widget(null,Quota.Read,Path.Combine(dir,"appearance.txt"))){
+                var menu=(System.Windows.Controls.ContextMenu)typeof(Widget).GetField("sizeMenu",flags).GetValue(w);
+                var item=menu.Items.OfType<System.Windows.Controls.MenuItem>().SingleOrDefault(m=>Equals(m.Header,"AI Studio 账单"));
+                Check(item!=null && item.Visibility==Visibility.Collapsed,"AI Studio billing menu item starts Collapsed by default");
+                typeof(Widget).GetField("alertsPath",flags).SetValue(w,alertsFile);
+                typeof(Widget).GetMethod("LoadAlerts",flags).Invoke(w,null);
+                Check(item.Visibility==Visibility.Visible,"AI Studio billing menu item becomes Visible when enabled");
+                new AlertSettings{ApiBillingShortcut=false}.Save(alertsFile);
+                typeof(Widget).GetMethod("LoadAlerts",flags).Invoke(w,null);
+                Check(item.Visibility==Visibility.Collapsed,"AI Studio billing menu item hides again when disabled");
+            }
+        }finally{
+            if(Directory.Exists(dir))Directory.Delete(dir,true);
+        }
+    }
+
+    static void TestAuditRegressions(){
+        string dir=Path.Combine(Path.GetTempPath(),"qb-audit-reg-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try{
+            // 1. AlertSettings.Load must preserve defaults on blank or invalid values.
+            string alertsFile=Path.Combine(dir,"alerts.txt");
+            File.WriteAllText(alertsFile,"apiBillingShortcut=\r\ncrawlerMode=maybe\r\nshowAllModels=off\r\nrefillToast=bogus\r\nminiPeek=true\r\npatrolLoop=1\r\n");
+            var parsed=AlertSettings.Load(alertsFile);
+            Check(!parsed.ApiBillingShortcut && !parsed.CrawlerMode && !parsed.ShowAllModels && parsed.RefillToast && parsed.MiniPeek && parsed.PatrolLoop,
+                "AlertSettings.Load ignores blank/invalid booleans and honors explicit true/false/1/0");
+
+            // 2. RefillMonitor must not fire a duplicate weekly reset alert when climbing from partialWeeklyReset to 100% in the same cycle.
+            string stateFile=Path.Combine(dir,"refill.json");
+            var mon=new RefillMonitor(stateFile);
+            var t0=new DateTimeOffset(2026,12,20,10,0,0,TimeSpan.Zero);
+            var r0=t0.AddDays(3);
+            var r1=t0.AddDays(7);
+            Func<decimal,DateTimeOffset,List<Quota.Group>> wkGroup=(frac,reset)=>{
+                var grp=new Quota.Group{Name="Gemini Models"};
+                grp.Entries.Add(new Quota.Entry{Id="w1",Window="weekly",Label="Gemini Weekly",GroupName="Gemini Models",Value=RefillMonitor.FormatPercentValue(frac),Remaining=frac*100m,Fraction=frac,RawReset=reset.ToString("o")});
+                return new List<Quota.Group>{grp};
+            };
+            var e0=mon.Observe(wkGroup(0.20m,r0),t0);
+            Check(e0.Count==0,"initial depleted weekly bucket produces no reset event");
+            var e1=mon.Observe(wkGroup(0.90m,r1),t0.AddMinutes(5));
+            Check(e1.Count==1,"partial weekly reset (0.20 -> 0.90) fires once");
+            var e2=mon.Observe(wkGroup(1.00m,r1),t0.AddMinutes(10));
+            Check(e2.Count==0,"subsequent 0.90 -> 1.00 in same notified cycle suppresses duplicate weekly reset alert");
+
+            // 3. Tall multi-frame sprite sheets decode bounded to MaxStoredDimension height.
+            string tallPng=Path.Combine(dir,"tall4.png");
+            var wb=new System.Windows.Media.Imaging.WriteableBitmap(512,1024,96,96,System.Windows.Media.PixelFormats.Bgra32,null);
+            var enc=new System.Windows.Media.Imaging.PngBitmapEncoder();
+            enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(wb));
+            using(var fs=File.Create(tallPng))enc.Save(fs);
+            var frames=CustomSkins.LoadSpriteFrames(tallPng,4);
+            var f0=frames!=null && frames.Length==4?frames[0] as System.Windows.Media.Imaging.BitmapSource:null;
+            Check(f0!=null && f0.PixelHeight<=512 && f0.PixelWidth==64,
+                "tall multi-frame sprite sheet bounds decoded cell height to MaxStoredDimension");
+        }finally{
+            if(Directory.Exists(dir))Directory.Delete(dir,true);
+        }
+    }
+
     internal static void Run(){
         TestProcessPathLookup();
         TestToastCandidateOrderAndFallback();
@@ -464,6 +537,8 @@ internal static class WindowsCompatAudit {
         TestDarkTitleBarHelper();
         TestPcmWavDirectImport();
         TestBoundedErrorLog();
-        Console.WriteLine("PASS windows compatibility audit (QueryFullProcessImageName, Win10 toast+shortcut+WinRT isolation, Z-order cloaked/topmost filter, mixed-DPI compensation, software render toggle, DWM dark Win10/11 fallback, PCM WAV direct import, bounded error log)");
+        TestApiBillingShortcut();
+        TestAuditRegressions();
+        Console.WriteLine("PASS windows compatibility audit (QueryFullProcessImageName, Win10 toast+shortcut+WinRT isolation, Z-order cloaked/topmost filter, mixed-DPI compensation, software render toggle, DWM dark Win10/11 fallback, PCM WAV direct import, bounded error log, AI Studio billing shortcut, audit regressions)");
     }
 }

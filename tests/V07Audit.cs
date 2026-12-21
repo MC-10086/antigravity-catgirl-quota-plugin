@@ -1283,6 +1283,26 @@ internal static class V07Audit {
                     Check(!ReferenceEquals(s0,portrait.Source),model+" crawler advances across distinct frames");
                 }
 
+                // Verify built-in Gemini crawler plays its 24-frame 24fps working animation during active turns
+                Check(media.HasWorkingSprite,"built-in Gemini crawler loads character-sheet.crawler.working.png");
+                widget.SetActiveTurnCount(1);
+                var crawlerWork0=portrait.Source as BitmapSource;
+                Check(media.IsWorking && media.SpriteAnimationFps==24 && crawlerWork0!=null &&
+                      crawlerWork0.PixelWidth==269 && crawlerWork0.PixelHeight==240 &&
+                      !ReferenceEquals(crawlerWork0,gemCrawler0),
+                    "active turn switches built-in Gemini crawler to 24fps 269x240 working animation");
+                Check(!(bool)type.GetField("breathingActive",Private).GetValue(widget),
+                    "built-in crawler working sprite suppresses generic breathing pulse");
+                media.SetSpriteFrameIndex(3);
+                Check(!ReferenceEquals(portrait.Source,crawlerWork0),
+                    "built-in crawler working animation advances across distinct frames");
+                media.SetSpriteFrameIndex(24);
+                Check(ReferenceEquals(portrait.Source,crawlerWork0),
+                    "built-in crawler working animation wraps cleanly after 24 frames");
+                widget.SetActiveTurnCount(0);
+                Check(!media.IsWorking && media.SpriteAnimationFps==12 && ReferenceEquals(portrait.Source,gemCrawler0),
+                    "ending active turn restores built-in Gemini crawler idle frames at 12fps");
+
                 // Switching Gemini (crawler) -> good-girl preserves Gemini in good-girl form
                 type.GetMethod("ChooseAppearance",Private).Invoke(widget,new object[]{"Gemini"});
                 Check(media.IsPatrolSkin,"pinned Gemini in crawler mode is patrol");

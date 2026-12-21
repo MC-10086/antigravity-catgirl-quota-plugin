@@ -26,6 +26,7 @@ internal sealed class UsageWindow : EditorWindow {
     bool trendWeekly=true;
     UsageHistory.Summary lastSummary;
     DateTime lastToday;
+    bool clearing;
     List<UsageHistory.Entry> cachedEntries=new List<UsageHistory.Entry>();
     bool hasLoadedOnce;
     DateTime loadedMtime;
@@ -277,7 +278,7 @@ internal sealed class UsageWindow : EditorWindow {
         lastToday=now.Date;
         string rangeLabel=activeRange==UsageHistory.RangeKind.Today?"今日":activeRange==UsageHistory.RangeKind.Week?"近 7 天":"全部记录";
         subtitle.Text=string.Format(CultureInfo.InvariantCulture,"{0} · 共记录 {1} 轮结算（总计 {2} 条）",rangeLabel,summary.TotalTurns,cachedEntries.Count);
-        clearBtn.IsEnabled=cachedEntries.Count>0;
+        clearBtn.IsEnabled=!clearing && cachedEntries.Count>0;
 
         // KPI 1: Five-hour spend
         kpi5hValue.Text=FormatSignedSpend(summary.FiveHourUsed);
@@ -484,7 +485,9 @@ internal sealed class UsageWindow : EditorWindow {
             DateTimeOffset ts;
             string timeText="--:--";
             if(Quota.TryReset(entry.TimestampUtc,out ts)){
-                var local=ts.ToOffset(nowLocal.Offset);
+                DateTimeOffset local;
+                try{local=TimeZoneInfo.ConvertTime(ts,TimeZoneInfo.Local);}
+                catch(ArgumentOutOfRangeException){local=ts.ToOffset(nowLocal.Offset);}
                 timeText=local.Date==nowLocal.Date
                     ?local.ToString("HH:mm",CultureInfo.InvariantCulture)
                     :local.ToString("MM/dd HH:mm",CultureInfo.InvariantCulture);
@@ -557,12 +560,15 @@ internal sealed class UsageWindow : EditorWindow {
     }
 
     async void ClearHistory(){
-        if(cachedEntries.Count==0)return;
+        if(clearing || cachedEntries.Count==0)return;
         var answer=MessageBox.Show(this,"确定清空所有本地配额消耗历史记录吗？此操作无法撤销。",Title,MessageBoxButton.YesNo,MessageBoxImage.Warning);
         if(answer!=MessageBoxResult.Yes)return;
+        clearing=true;
         clearBtn.IsEnabled=false;
         string target=historyPath;
-        bool ok=await System.Threading.Tasks.Task.Run(()=>UsageHistory.Clear(target));
+        bool ok;
+        try{ok=await System.Threading.Tasks.Task.Run(()=>UsageHistory.Clear(target));}
+        finally{clearing=false;}
         if(!IsLoaded)return;
         if(!ok){
             clearBtn.IsEnabled=cachedEntries.Count>0;

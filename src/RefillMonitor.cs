@@ -38,6 +38,7 @@ internal sealed class RefillMonitor {
     public sealed class TrackedBucket {
         public string Key,Id,Window,GroupName,Label,ResetUtc,LastNotifiedReset;
         public bool Depleted;
+        public bool PartialResetNotified;
         public decimal LastFraction;
         public int PeriodCode;
         public string NextProbeUtc;
@@ -178,7 +179,10 @@ internal sealed class RefillMonitor {
                                 SavedTime=savedTime
                             });
                             if(resetIso!="")state.LastNotifiedReset=resetIso;
+                            state.PartialResetNotified=true;
                             dirty=true;
+                        }else if(resetChanged || fraction<PartialWeeklyFloor){
+                            if(state.PartialResetNotified){state.PartialResetNotified=false;dirty=true;}
                         }
                         if(newlyDepleted || state.LastFraction!=fraction || resetTextChanged)dirty=true;
                         state.Depleted=true;
@@ -202,7 +206,7 @@ internal sealed class RefillMonitor {
                         // reset boundary; a real >=5% jump back to 100% (e.g., an in-place Google bonus reset) or a new/cleared resetTime always notifies.
                         bool significantJump=fraction-prevFraction>=EarlyJumpThreshold;
                         bool sameNotifiedCycle=hasReset && now<parsedReset && SameResetWindow(state.LastNotifiedReset,parsedReset);
-                        bool duplicate=sameNotifiedCycle && !significantJump;
+                        bool duplicate=sameNotifiedCycle && (state.PartialResetNotified || !significantJump);
                         if(state.Depleted && !duplicate){
                             events.Add(new RefillEvent{
                                 Period=period,
@@ -217,8 +221,9 @@ internal sealed class RefillMonitor {
                             if(resetIso!="")state.LastNotifiedReset=resetIso;
                             dirty=true;
                         }
-                        if(state.Depleted || state.LastFraction!=fraction || state.NextProbeUtc!=null || state.ProbeCount!=0 || !string.Equals(state.ResetUtc,resetIso,StringComparison.Ordinal)){
+                        if(state.Depleted || state.PartialResetNotified || state.LastFraction!=fraction || state.NextProbeUtc!=null || state.ProbeCount!=0 || !string.Equals(state.ResetUtc,resetIso,StringComparison.Ordinal)){
                             state.Depleted=false;
+                            state.PartialResetNotified=false;
                             state.LastFraction=fraction;
                             state.ResetUtc=resetIso;
                             state.NextProbeUtc=null;

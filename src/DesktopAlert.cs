@@ -27,6 +27,7 @@ internal sealed class AlertSettings {
     internal bool MicroAnim=true;
     internal bool CrawlerMode=false;
     internal bool PatrolLoop=false;
+    internal bool ApiBillingShortcut=false;
 
     internal static AlertSettings Load(string path){
         var settings=new AlertSettings();
@@ -41,7 +42,10 @@ internal sealed class AlertSettings {
                 if(eq<=0)continue;
                 string key=raw.Substring(0,eq).Trim();
                 string val=raw.Substring(eq+1).Trim();
-                bool enabled=val!="0" && !val.Equals("false",StringComparison.OrdinalIgnoreCase);
+                bool enabled;
+                if(val=="1" || val.Equals("true",StringComparison.OrdinalIgnoreCase))enabled=true;
+                else if(val=="0" || val.Equals("false",StringComparison.OrdinalIgnoreCase))enabled=false;
+                else continue;
                 if(key.Equals("refillToast",StringComparison.OrdinalIgnoreCase))settings.RefillToast=enabled;
                 else if(key.Equals("weeklyResetAlert",StringComparison.OrdinalIgnoreCase))settings.WeeklyResetAlert=enabled;
                 else if(key.Equals("approvalAlert",StringComparison.OrdinalIgnoreCase))settings.ApprovalAlert=enabled;
@@ -53,6 +57,7 @@ internal sealed class AlertSettings {
                 else if(key.Equals("microAnim",StringComparison.OrdinalIgnoreCase))settings.MicroAnim=enabled;
                 else if(key.Equals("crawlerMode",StringComparison.OrdinalIgnoreCase))settings.CrawlerMode=enabled;
                 else if(key.Equals("patrolLoop",StringComparison.OrdinalIgnoreCase))settings.PatrolLoop=enabled;
+                else if(key.Equals("apiBillingShortcut",StringComparison.OrdinalIgnoreCase))settings.ApiBillingShortcut=enabled;
             }
         }catch(IOException){}catch(UnauthorizedAccessException){}
         return settings;
@@ -60,8 +65,8 @@ internal sealed class AlertSettings {
 
     internal void Save(string path){
         if(string.IsNullOrEmpty(path))return;
-        string content=string.Format("refillToast={0}\r\nweeklyResetAlert={1}\r\napprovalAlert={2}\r\nworkingPulse={3}\r\nshowAllModels={4}\r\nminiPeek={5}\r\nmultiSession={6}\r\nsoftwareRender={7}\r\nmicroAnim={8}\r\ncrawlerMode={9}\r\npatrolLoop={10}\r\n",
-            RefillToast?1:0,WeeklyResetAlert?1:0,ApprovalAlert?1:0,WorkingPulse?1:0,ShowAllModels?1:0,MiniPeek?1:0,MultiSession?1:0,SoftwareRender?1:0,MicroAnim?1:0,CrawlerMode?1:0,PatrolLoop?1:0);
+        string content=string.Format("refillToast={0}\r\nweeklyResetAlert={1}\r\napprovalAlert={2}\r\nworkingPulse={3}\r\nshowAllModels={4}\r\nminiPeek={5}\r\nmultiSession={6}\r\nsoftwareRender={7}\r\nmicroAnim={8}\r\ncrawlerMode={9}\r\npatrolLoop={10}\r\napiBillingShortcut={11}\r\n",
+            RefillToast?1:0,WeeklyResetAlert?1:0,ApprovalAlert?1:0,WorkingPulse?1:0,ShowAllModels?1:0,MiniPeek?1:0,MultiSession?1:0,SoftwareRender?1:0,MicroAnim?1:0,CrawlerMode?1:0,PatrolLoop?1:0,ApiBillingShortcut?1:0);
         string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
             string dir=Path.GetDirectoryName(path);
@@ -314,8 +319,9 @@ internal static class DesktopAlert {
                 var doc=new Windows.Data.Xml.Dom.XmlDocument();
                 doc.LoadXml(xml);
                 var toast=new Windows.UI.Notifications.ToastNotification(doc);
-                if(!string.IsNullOrWhiteSpace(tag)){
-                    toast.Tag=tag.Length<=16?tag:tag.Substring(0,16);
+                string shortTag=string.IsNullOrWhiteSpace(tag)?null:(tag.Length<=16?tag:tag.Substring(0,16));
+                if(shortTag!=null){
+                    toast.Tag=shortTag;
                     toast.Group="QuotaBuddy";
                 }
                 Action release=()=>{
@@ -337,9 +343,9 @@ internal static class DesktopAlert {
                 lock(ActiveToastsLock){
                     if(ActiveToasts.Count>=8){
                         int victim=0;
-                        if(!string.IsNullOrEmpty(tag)){
+                        if(shortTag!=null){
                             for(int k=0;k<ActiveToasts.Count;k++){
-                                if(string.Equals(ActiveToasts[k].Tag,tag,StringComparison.OrdinalIgnoreCase)){victim=k;break;}
+                                if(string.Equals(ActiveToasts[k].Tag,shortTag,StringComparison.OrdinalIgnoreCase)){victim=k;break;}
                             }
                         }
                         ActiveToasts.RemoveAt(victim);
