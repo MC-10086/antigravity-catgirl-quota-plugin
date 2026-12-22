@@ -180,7 +180,7 @@ internal sealed class Widget : Decorator, IDisposable {
     Point placedAt;
     double placedZoom,placedShowScale,placedShowAspect,placedShowInset,placedBoundsWidth,placedBoundsHeight,placedMascotLocalX,placedMascotLocalY,placedMascotWidth,placedMascotHeight,placedBubbleHeight,placedPatrolAngle;
     string placedEdgeName;
-    bool placedDragging,placedBubbleAbove;
+    bool placedDragging,placedBubbleAbove,placedReserveBubble;
     int generation;
     bool approvalPending,checkingApproval,approvalNotified;
     bool approvalBubble,usageBubble,balanceBubble;
@@ -1090,6 +1090,10 @@ internal sealed class Widget : Decorator, IDisposable {
         bubbleContent.MaxHeight=beside?96:92;
     }
     void Collapse(){
+        CollapseCore(false);
+    }
+    void CollapseCore(bool deferPlace){
+        bool wasExpanded=expanded;
         bubbleIdle.Stop();
         quoteDeadline=TimeSpan.Zero;
         ResetQuoteStyle();
@@ -1105,6 +1109,7 @@ internal sealed class Widget : Decorator, IDisposable {
         bubble.Visibility=Visibility.Collapsed;
         if(media.IsPatrolSkin)patrolResumeAt=lifetime.Elapsed+TimeSpan.FromMilliseconds(450);
         UpdateMiniPeekVisual(true);
+        if(!deferPlace && wasExpanded && shown && !closedForSession && media.IsPatrolSkin && surface!=null && !surface.IsDisposed)Place(false);
     }
     void ClickMascot(){
         if(expanded){
@@ -1318,11 +1323,12 @@ internal sealed class Widget : Decorator, IDisposable {
         ShowBubbleNotice(text,card,IdleTimeout);
     }
     void ShowBubbleNotice(string text,BalanceCard card,TimeSpan timeout,bool animate=true){
-        Collapse();expanded=true;
+        CollapseCore(true);expanded=true;
         UpdateMiniPeekVisual(true);
         ArmBubbleIdle(timeout);
         bubble.Visibility=Visibility.Visible;message.Text=text;
         if(card!=null)bubbleContent.Child=card;
+        if(shown && !closedForSession && media.IsPatrolSkin && surface!=null && !surface.IsDisposed)Place(false);
         if(shown && animate)AnimateBubbleOpen();
     }
     void ShowNotice(string text){
@@ -1683,11 +1689,12 @@ internal sealed class Widget : Decorator, IDisposable {
                 SetPortraitFacing(PatrolFacingScale());
             }
             if(host==IntPtr.Zero || surface==null || surface.IsDisposed)return;
-            // Zero-layout fast path along vertical wall interior while bubble stays stably above mascot
-            // and bounds are not corner-clipped from the bottom/top edge.
-            if(!turned && placedBubbleAbove && placedHostScale>0 && placedBoundsHeight>0 && lastWidth>0 && lastHeight>0 &&
-               placedEdgeName==edge && nextY>=placedBubbleHeight &&
-               placedAt.Y>8 && placedAt.Y+placedMascotHeight<placedClient.Height-8){
+            // Zero-layout fast path along vertical wall interior. When patrolling without a reserved
+            // hidden bubble, bounds remain constant along the entire edge with pure SWP_NOSIZE moves.
+            bool stableVert=!placedReserveBubble || (placedBubbleAbove && nextY>=placedBubbleHeight &&
+               placedAt.Y>8 && placedAt.Y+placedMascotHeight<placedClient.Height-8);
+            if(!turned && stableVert && placedHostScale>0 && placedBoundsHeight>0 && lastWidth>0 && lastHeight>0 &&
+               placedEdgeName==edge){
                 double boundsY=nextY-placedMascotLocalY;
                 if(boundsY>=0 && boundsY+placedBoundsHeight<=placedClient.Height){
                     var origin=new POINT();
@@ -1734,10 +1741,9 @@ internal sealed class Widget : Decorator, IDisposable {
             SetPortraitFacing(PatrolFacingScale());
         }
         if(host==IntPtr.Zero || surface==null || surface.IsDisposed)return;
-        // Zero-layout fast path: when moving across the interior of top/bottom edge with the bubble
-        // already centered over the mascot, slide the HWND directly via pure DWM SetWindowPos(SWP_NOSIZE).
-        bool bubbleCentered=Math.Abs(placedMascotLocalX-(placedBoundsWidth-placedMascotWidth)/2.0)<1.0;
-        if(!turned && bubbleCentered && placedHostScale>0 && placedBoundsWidth>0 && lastWidth>0 && lastHeight>0 && placedEdgeName==edge){
+        // Zero-layout fast path: slide the HWND directly via pure DWM SetWindowPos(SWP_NOSIZE).
+        bool stableHoriz=!placedReserveBubble || Math.Abs(placedMascotLocalX-(placedBoundsWidth-placedMascotWidth)/2.0)<1.0;
+        if(!turned && stableHoriz && placedHostScale>0 && placedBoundsWidth>0 && lastWidth>0 && lastHeight>0 && placedEdgeName==edge){
             double boundsX=nextX-placedMascotLocalX;
             if(boundsX>=0 && boundsX+placedBoundsWidth<=placedClient.Width){
                 var origin=new POINT();
@@ -2282,6 +2288,7 @@ internal sealed class Widget : Decorator, IDisposable {
     async void LoadBalance() {
         retry=false;bubbleContent.Child=message;
         bubble.Visibility=Visibility.Visible;message.Text="我看看……";
+        if(shown && !closedForSession && media.IsPatrolSkin && surface!=null && !surface.IsDisposed)Place(false);
         int ticket=++generation;string error;
         try{
             Quota.Balance balance;
@@ -2719,7 +2726,7 @@ internal sealed class Widget : Decorator, IDisposable {
         if(surface!=null)surface.Dispose();
         shown=false;placedZoom=0;placedShowScale=0;placedShowAspect=0;placedShowInset=0;placedHostScale=0;placedSurfaceScale=Matrix.Identity;placedLocalX=0;placedLocalY=0;
         placedBoundsWidth=0;placedBoundsHeight=0;placedMascotWidth=0;placedMascotHeight=0;placedBubbleHeight=0;placedPatrolAngle=0;placedEdgeName=null;placedDragging=false;placedBubbleAbove=false;
-        lastX=int.MinValue;lastY=int.MinValue;lastWidth=0;lastHeight=0;
+        lastX=int.MinValue;lastY=int.MinValue;lastWidth=0;lastHeight=0;placedReserveBubble=false;
         if(!ReferenceEquals(layout.RenderTransform,Transform.Identity))layout.RenderTransform=Transform.Identity;
         var origin=new POINT();
         ClientToScreen(parent,ref origin);
@@ -2824,10 +2831,12 @@ internal sealed class Widget : Decorator, IDisposable {
             }
         }
         double desiredPatrolAngle=ComputePatrolWallAngle();
+        bool reserveBubble=!media.IsPatrolSkin || media.IsPlayingShow || expanded;
         if(shown && !force && client==placedClient && hostScale==placedHostScale && surfaceScale==placedSurfaceScale &&
            zoom==placedZoom && showScale==placedShowScale && Math.Abs(showAspect-placedShowAspect)<0.001 &&
            Math.Abs(showInset-placedShowInset)<0.001 && placedEdgeName==dock.EdgeName &&
            Math.Abs(desiredPatrolAngle-placedPatrolAngle)<0.01 && placedDragging==dragging &&
+           placedReserveBubble==reserveBubble &&
            Math.Abs(mascotAt.X-placedAt.X)<0.01 && Math.Abs(mascotAt.Y-placedAt.Y)<0.01){
             int sx=origin.X+placedLocalX,sy=origin.Y+placedLocalY;
             bool moved=sx!=lastX || sy!=lastY;
@@ -2871,26 +2880,33 @@ internal sealed class Widget : Decorator, IDisposable {
             bounds=new Rect(bounds.X-sideRoom,bounds.Y-headRoom,bounds.Width+2*sideRoom,bounds.Height+headRoom);
         }
         bounds.Intersect(new Rect(client));
-        // Reserve the transparent bubble area even while it is hidden. Moving or
-        // resizing a layered HWND on click can expose a frame without the portrait.
+        // Reserve the hidden bubble area for static portraits (avoiding resize on click).
+        // Skip uniting the hidden bubble into bounds during active patrol so hidden bubble flips
+        // never yank/resize the layered HWND mid-crawl (which causes brief vanish flicker on Left/Right walls).
         var size=new Size(Math.Min(224*zoom,client.Width),Math.Min(162*zoom,client.Height));
         bubble.Width=size.Width;bubble.Height=size.Height;
         EdgeDock.BubbleTail tail;
         var speech=dock.PlaceBubble(mascotAt,client,mascot,size,out tail);
         FaceBubble(tail);
-        // Keep the portrait clickable where the thought-bubble tail overlaps it.
-        Panel.SetZIndex(button,speech.Y<mascotAt.Y && speech.Y+size.Height<=mascotAt.Y+mascot.Height/4+0.001?2:0);
-        bounds.Union(new Rect(speech,size));
+        if(reserveBubble){
+            // Keep the portrait clickable where the thought-bubble tail overlaps it.
+            Panel.SetZIndex(button,speech.Y<mascotAt.Y && speech.Y+size.Height<=mascotAt.Y+mascot.Height/4+0.001?2:0);
+            bounds.Union(new Rect(speech,size));
+            Canvas.SetLeft(bubble,speech.X-bounds.X);Canvas.SetTop(bubble,speech.Y-bounds.Y);
+            placedBubbleHeight=size.Height;
+            placedBubbleAbove=speech.Y<mascotAt.Y;
+        }else{
+            Panel.SetZIndex(button,0);
+            placedBubbleHeight=0;
+            placedBubbleAbove=false;
+        }
         Canvas.SetLeft(button,mascotAt.X-bounds.X);Canvas.SetTop(button,mascotAt.Y-bounds.Y);
-        Canvas.SetLeft(bubble,speech.X-bounds.X);Canvas.SetTop(bubble,speech.Y-bounds.Y);
         placedBoundsWidth=bounds.Width;
         placedBoundsHeight=bounds.Height;
         placedMascotLocalX=mascotAt.X-bounds.X;
         placedMascotLocalY=mascotAt.Y-bounds.Y;
         placedMascotWidth=mascot.Width;
         placedMascotHeight=mascot.Height;
-        placedBubbleHeight=size.Height;
-        placedBubbleAbove=speech.Y<mascotAt.Y;
         PositionWorkingBadge(zoom);
         if(dozingVisual)PositionZzzOverlay(zoom);
         double pillZoom=Math.Max(0.80,Math.Min(1.20,zoom));
@@ -2917,7 +2933,7 @@ internal sealed class Widget : Decorator, IDisposable {
         placedLocalX=localX;placedLocalY=localY;
         placedClient=client;placedHostScale=hostScale;placedSurfaceScale=surfaceScale;placedAt=mascotAt;
         placedZoom=zoom;placedShowScale=showScale;placedShowAspect=showAspect;placedShowInset=showInset;
-        placedEdgeName=dock.EdgeName;placedPatrolAngle=patrolEdgeRotate.Angle;placedDragging=dragging;
+        placedEdgeName=dock.EdgeName;placedPatrolAngle=patrolEdgeRotate.Angle;placedDragging=dragging;placedReserveBubble=reserveBubble;
         if(miniCollapsedVisual)UpdateMiniPeekVisual(false);
     }
     TimeSpan nextDiscovery;

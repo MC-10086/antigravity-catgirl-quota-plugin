@@ -1690,6 +1690,42 @@ internal static class V07Audit {
                 Check(dock.EdgeName=="Bottom" && (int)type.GetField("patrolDir",Private).GetValue(widget)==-1,
                     "exiting 绕窗口整圈爬行 restores single-edge bounce turnaround");
 
+                // Verify hidden bubble never causes bounds jumps or HWND resizes while patrolling Left wall (including crossing y~157px)
+                // using a real HwndSource so ShowNotice/Collapse immediate resize paths are exercised end-to-end.
+                var patrolHost=new Window{Width=800,Height=600,Left=-32000,Top=-32000,WindowStyle=WindowStyle.None,ShowInTaskbar=false,ShowActivated=false};
+                patrolHost.Show();
+                try{
+                    widget.Attach(new System.Windows.Interop.WindowInteropHelper(patrolHost).Handle);
+                    widget.SetDockEdge("Left");
+                    type.GetMethod("Place",Private).Invoke(widget,new object[]{true});
+                    double refBW=0,refBH=0,refMX=0,refMY=0;
+                    for(int step=20;step>=0;step--){
+                        dock.Restore("Left",step/20.0);
+                        type.GetMethod("Place",Private).Invoke(widget,new object[]{false});
+                        bool reserved=(bool)type.GetField("placedReserveBubble",Private).GetValue(widget);
+                        double bw=(double)type.GetField("placedBoundsWidth",Private).GetValue(widget);
+                        double bh=(double)type.GetField("placedBoundsHeight",Private).GetValue(widget);
+                        double mx=(double)type.GetField("placedMascotLocalX",Private).GetValue(widget);
+                        double my=(double)type.GetField("placedMascotLocalY",Private).GetValue(widget);
+                        if(step==20){
+                            refBW=bw;refBH=bh;refMX=mx;refMY=my;
+                            Check(!reserved && bw<200,"patrolling Left wall uses compact bounds without reserving hidden bubble");
+                        }else{
+                            Check(!reserved && Math.Abs(bw-refBW)<0.01 && Math.Abs(bh-refBH)<0.01 &&
+                                  Math.Abs(mx-refMX)<0.01 && Math.Abs(my-refMY)<0.01,
+                                "Left wall patrol bounds and mascot local offset stay invariant across step "+step);
+                        }
+                    }
+                    type.GetMethod("ShowNotice",Private).Invoke(widget,new object[]{"测试气泡"});
+                    Check((bool)type.GetField("placedReserveBubble",Private).GetValue(widget) &&
+                          (double)type.GetField("placedBoundsWidth",Private).GetValue(widget)>=220.0,
+                        "opening a bubble during patrol immediately reserves and expands HWND bounds");
+                    type.GetMethod("Collapse",Private).Invoke(widget,null);
+                    Check(!(bool)type.GetField("placedReserveBubble",Private).GetValue(widget) &&
+                          Math.Abs((double)type.GetField("placedBoundsWidth",Private).GetValue(widget)-refBW)<0.01,
+                        "collapsing the bubble during patrol immediately restores compact bounds");
+                }finally{patrolHost.Close();}
+
                 // Switching back to good-girl mode hides 附着边缘 submenu
                 widget.SwitchForm(false);
                 Check(edgeMenu.Visibility==Visibility.Collapsed,"switching to good-girl mode hides 附着边缘 submenu");
